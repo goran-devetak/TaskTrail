@@ -1,0 +1,32 @@
+{
+  "name": "tasktrail",
+  "version": "0.2.0",
+  "description": "Build a project one task at a time from a TASKS.md plan: Claude follows the plan and writes plans and review summaries, and only you approve plans and mark tasks done.",
+  "keywords": [
+    "planning",
+    "tasks",
+    "milestones",
+    "workflow",
+    "human-in-the-loop"
+  ],
+  "userConfig": {
+    "strict_plan_mode": {
+      "type": "boolean",
+      "title": "Strict plan mode",
+      "description": "Block edits to files other than TASKS.md while the current task's plan isn't approved. A project's .tasktrail/config.json overrides this.",
+      "default": false
+    },
+    "progress_block": {
+      "type": "boolean",
+      "title": "Progress block in TASKS.md",
+      "description": "Keep a generated progress overview at the top of TASKS.md, rewritten after each confirmation, so progress also shows on GitHub.",
+      "default": true
+    },
+    "understanding_check": {
+      "type": "boolean",
+      "title": "Understanding check in reviews",
+      "description": "End each review summary with one or two short questions that check you understand the change.",
+      "default": false
+    }
+  }
+}

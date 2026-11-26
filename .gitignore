@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.DS_Store
+.env
+# State that tasktrail writes while you try it out in the playground
+playground/.tasktrail/
