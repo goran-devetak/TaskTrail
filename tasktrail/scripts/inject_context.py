@@ -125,6 +125,11 @@ def reminder(doc: tf.Document, prompt: str = "", project: Optional[str] = None) 
             files = worklog.files_for(project, cur.id)
             if files:
                 lines.append(f"- Files changed for {cur.id} so far (work log): {_items(files, 12, 80)}")
+            drift = worklog.drift_for(project, cur.id)
+            if drift:
+                lines.append(f"- Outside {cur.id}'s Files list: {_items(drift, 8, 80)} (each needs a reason in the review summary)")
+            elif cur.expected_files:
+                lines.append(f"- {cur.id} expects to touch: {_items(cur.expected_files, 10, 80)}")
         fb = cur.feedback
         if fb and cur.status == "in progress":
             last = fb[-1]

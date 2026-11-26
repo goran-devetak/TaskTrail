@@ -1,6 +1,6 @@
 {
   "name": "tasktrail",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Build a project one task at a time from a TASKS.md plan: Claude follows the plan and writes plans and review summaries, and only you approve plans and mark tasks done.",
   "keywords": [
     "planning",
@@ -26,6 +26,12 @@
       "type": "boolean",
       "title": "Understanding check in reviews",
       "description": "End each review summary with one or two short questions that check you understand the change.",
+      "default": false
+    },
+    "commit_per_task": {
+      "type": "boolean",
+      "title": "One git commit per confirmed task",
+      "description": "When you type done T#, commit that task's files (from the work log) plus TASKS.md, with the task title as the message. Off unless you turn it on.",
       "default": false
     }
   }

@@ -2,9 +2,13 @@
 """PostToolUse (Edit / Write / MultiEdit / NotebookEdit): the work log.
 
 Records each file Claude changed under the current task in
-.tasktrail/log.md (or under "Outside any task" when no task is current,
-for example during a `quick:` message). TASKS.md and tasktrail's own files
+.tasktrail/log.md (or under "Outside any task" when no task is current
+or the edit belongs to a `quick:` message, which is outside the plan). TASKS.md and tasktrail's own files
 aren't logged. Does nothing in projects without a TASKS.md. Never blocks.
+
+v3 drift warning: when the current task lists `Files:` and Claude edits a
+file outside that list, the log line is marked and both Claude and the user
+get a short note (once per file and task).
 """
 from __future__ import annotations
 
@@ -49,7 +53,26 @@ def main() -> int:
         resp = data.get("tool_response")
         created = isinstance(resp, dict) and resp.get("type") == "create"
         cur = doc.current_task
-        worklog.record(project, cur.id if cur else None, cur.title if cur else "", shown, created, stamp())
+        if settings.load_state(data.get("session_id")).get("quick"):
+            cur = None  # a `quick:` request is outside the plan, so it isn't part of the task
+        expected = cur.expected_files if cur else []
+        outside = bool(expected) and not tf.matches_expected(shown, expected)
+        warn = worklog.record(project, cur.id if cur else None, cur.title if cur else "", shown, created, stamp(), outside)
+        if warn:
+            tf.emit(
+                {
+                    "systemMessage": f"tasktrail: {shown} isn't in {cur.id}'s Files list.",
+                    "hookSpecificOutput": {
+                        "hookEventName": "PostToolUse",
+                        "additionalContext": (
+                            f"tasktrail drift note: {shown} is outside the files {cur.id} expects "
+                            f"({', '.join(expected[:8])}). If the change belongs to {cur.id}, it goes in the review "
+                            "summary with a reason. If it doesn't, it's a tiny fix to mention or something to "
+                            "suggest instead. Claude says which in one line."
+                        ),
+                    },
+                }
+            )
     except Exception as e:
         sys.stderr.write(f"tasktrail couldn't update the work log ({type(e).__name__}: {e}).\n")
     return 0

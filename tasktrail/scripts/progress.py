@@ -8,6 +8,7 @@ CLI (used by the skills through inline shell; always exits 0):
   progress.py add           facts /tasktrail:add needs (milestones, next free ID)
   progress.py breakdown     facts /tasktrail:breakdown needs (milestones, goals, decisions)
   progress.py init          facts /tasktrail:init needs (TASKS.md there? blank folder?)
+  progress.py board         writes .tasktrail/board.html (the /tasktrail:board page)
 Options: --project DIR (defaults to $CLAUDE_PROJECT_DIR, then the cwd).
 """
 from __future__ import annotations
@@ -519,6 +520,10 @@ def main(argv: List[str]) -> int:
             print(add_report(doc))
         elif cmd == "breakdown":
             print(breakdown_report(doc))
+        elif cmd == "board":
+            import board
+
+            print(board.board_report(os.path.dirname(path), doc))
         else:
             print(overview(doc))
     except Exception as e:  # never break a skill

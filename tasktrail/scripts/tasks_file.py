@@ -80,6 +80,28 @@ SECRET_PATTERNS = [
 ]
 
 
+def matches_expected(rel_path: str, patterns: List[str]) -> bool:
+    """Does a project-relative path match a task's `Files:` list?
+    Entries can be exact paths, folders ('src/api/' or 'src/api') or globs ('src/*.test.js')."""
+    import fnmatch
+
+    rel = rel_path.replace(os.sep, "/")
+    for pat in patterns:
+        pat = pat.replace(os.sep, "/")
+        if pat.startswith("./"):
+            pat = pat[2:]
+        if not pat:
+            continue
+        if any(ch in pat for ch in "*?["):
+            if fnmatch.fnmatch(rel, pat):
+                return True
+            if pat.endswith("/**") and rel.startswith(pat[:-3] + "/"):
+                return True
+        elif rel == pat.rstrip("/") or rel.startswith(pat.rstrip("/") + "/"):
+            return True
+    return False
+
+
 def secret_kinds(text: str) -> List[str]:
     """Kinds of secret-looking strings in the text (never the values)."""
     found: List[str] = []
@@ -149,6 +171,9 @@ FIELD_ALIASES = {
     "steps for you": "steps for you",
     "steps": "steps for you",
     "feedback": "feedback",
+    "files": "files",
+    "expected files": "files",
+    "touches": "files",
 }
 
 
@@ -283,6 +308,20 @@ class Task:
     @property
     def feedback(self) -> List[Field]:
         return self.fields_named("feedback")
+
+    @property
+    def expected_files(self) -> List[str]:
+        """Paths or globs from a `Files:` field (v3 drift warning)."""
+        out: List[str] = []
+        for f in self.fields_named("files"):
+            for text in f.text_items:
+                for part in re.split(r"[,;]", text):
+                    token = part.strip().strip("`'\"").split()
+                    if token:
+                        p = token[0].strip("`'\"")
+                        if p and p not in out:
+                            out.append(p)
+        return out
 
     def label(self, tag: bool = True) -> str:
         parts = [p for p in (self.id, self.title) if p]

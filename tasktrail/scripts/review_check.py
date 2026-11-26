@@ -30,6 +30,9 @@ def has_summary(text: str) -> bool:
 def reminder(project: str, t: tf.Task) -> str:
     files = worklog.files_for(project, t.id)
     listed = f" The work log has these files for {t.id}: {', '.join(files[:15])}." if files else ""
+    drift = worklog.drift_for(project, t.id)
+    if drift:
+        listed += f" These were outside its Files list, so each needs a reason: {', '.join(drift[:10])}."
     quiz = ""
     if settings.get(project, "understanding_check"):
         quiz = " End with one or two short questions that check the user understands the change."

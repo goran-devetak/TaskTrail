@@ -23,6 +23,7 @@ DEFAULTS: Dict[str, bool] = {
     "strict_plan_mode": False,
     "progress_block": True,
     "understanding_check": False,
+    "commit_per_task": False,
 }
 DIRNAME = ".tasktrail"
 CONFIG_NAME = "config.json"

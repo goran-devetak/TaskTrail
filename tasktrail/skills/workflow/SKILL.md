@@ -66,7 +66,7 @@ Never `cat`, `Read`, `head`, `source` or plain `grep` a secrets file, and never 
 
 `/tasktrail:start` handles this. In short: if the task's dependencies aren't done, refuse and name what's blocking it. Otherwise set `- Status: in progress` as the first line under the task. Add "Done when" conditions if they're missing (1–5 observable ones, and tell the user). Then write the plan (`[claude]`), the steps for the user (`[you]`) or the options (`[together]`), and wait.
 
-A good plan has 3–7 numbered steps. Each step names the files or parts it touches, and the plan stays inside the task. Read code as much as you need to plan well, but don't change anything yet.
+A good plan has 3–7 numbered steps. Each step names the files or parts it touches, and the plan stays inside the task. Read code as much as you need to plan well, but don't change anything yet. Put the expected files in a `- Files:` line above the plan (paths, folders like `src/api/`, or globs like `src/**/*.test.js`). Once the plan is approved, don't change that line yourself to hide a drift warning. If the task needs another file, say so instead.
 
 ## The review summary
 
@@ -115,9 +115,12 @@ When there's no current milestone (between `done M#` and the next `approve M#`),
 
 ## Files tasktrail manages
 
-- **`.tasktrail/log.md`** is the work log. tasktrail records every file you edit under the current task (or under "Outside any task"). Don't edit it; the hook blocks that.
+- **`.tasktrail/log.md`** is the work log. tasktrail records every file you edit under the current task (or under "Outside any task", which includes `quick:` requests). Don't edit it; the hook blocks that.
 - **The Progress block** at the top of `TASKS.md`, between the `<!-- tasktrail:progress … -->` markers, is regenerated after each confirmation. Don't edit it, and leave it in place when you change other parts of the file.
-- **`.tasktrail/config.json`** holds the user's tasktrail settings, for example `{"strict_plan_mode": true, "progress_block": true, "understanding_check": false}`. You may turn strict plan mode *on* when the user asks; turning it off is the user's to do by hand.
+- **Drift warnings.** When the current task has a `Files:` line and you edit a file outside it, tasktrail marks it in the work log and tells you and the user. Then say in one line whether the change belongs to the task (give the reason in the review summary), is a tiny fix to mention, or should become a suggestion.
+- **`.tasktrail/config.json`** holds the user's tasktrail settings, for example `{"strict_plan_mode": true, "progress_block": true, "understanding_check": false, "commit_per_task": false}`. You may turn strict plan mode *on* when the user asks; turning it off is the user's to do by hand. Turn `commit_per_task` on only when the user explicitly asks for it.
+- **Commit per task** (when `commit_per_task` is on): when the user types `done T#`, tasktrail commits that task's work-log files, `TASKS.md` and the work log, with the task title as the message. It never commits `.env` files, and it skips the commit if a file looks like it contains a secret. tasktrail reports the commit, and any changes it left uncommitted, in its note. Pass those leftovers on to the user and don't commit them unasked.
+- **`.tasktrail/board.html`** is the local progress page from `/tasktrail:board`. It's generated, and `.tasktrail/.gitignore` keeps it out of git.
 - **Strict plan mode** (when it's on): until the current task's plan is approved, the hook blocks edits to every file except `TASKS.md`. That includes the time when no task is in progress, and `[you]` tasks. It doesn't apply to a `quick:` message. Bash commands aren't covered, but the rule still applies: don't use Bash to create or change files before `ok plan`.
 
 ## Editing TASKS.md
@@ -143,6 +146,7 @@ If the hook blocks an edit, don't retry it another way. Set "ready for review" a
 - [x] T3 Recipe data model [claude] (confirmed 2026-11-28)
 - [ ] T4 Post a recipe form [claude]
   - Status: in progress
+  - Files: src/components/RecipeForm.jsx, src/app/api/recipes/, src/**/*.test.js
   - Done when:
     - A recipe with title, ingredients and steps can be saved
     - Empty title shows an error

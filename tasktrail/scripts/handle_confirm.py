@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gitcommit  # noqa: E402
 import progress  # noqa: E402
 import settings  # noqa: E402
 import tasks_file as tf  # noqa: E402
@@ -57,6 +58,7 @@ class Outcome:
     user_message: Optional[str] = None  # short line for the user (systemMessage)
     doc: Optional[tf.Document] = None  # updated document to save
     changed: bool = False
+    task_id: Optional[str] = None  # the task a `done T#` confirmed
 
 
 def match(prompt: str):
@@ -108,6 +110,7 @@ def do_done(doc: tf.Document, tid: str, today: str) -> Outcome:
         out.block = f"tasktrail: {tid} is already done{when}."
         return out
     before = t.status or "to do"
+    out.task_id = tid
     doc = tf.set_checked(doc, tid, True, today)
     doc = tf.set_status(doc, tid, None)
     t = doc.task(tid)
@@ -465,6 +468,13 @@ def run(data: dict) -> Optional[Outcome]:
         if settings.get(project, "progress_block"):
             out.doc = progress.with_progress_block(out.doc, today)
         tf.save(path, out.doc)
+        if out.command == "done" and out.task_id and settings.get(project, "commit_per_task"):
+            t = out.doc.task(out.task_id)
+            if t is not None:
+                result = gitcommit.commit_task(project, t, today)
+                out.notes.append(result.note)
+                if out.user_message:
+                    out.user_message += f" ({result.short})"
         out.notes.append("TASKS.md was just updated by tasktrail, so any earlier read of it is out of date.")
     return out
 

@@ -2,7 +2,7 @@
 
 A Claude Code plugin for building a project one task at a time, with you in the loop. The plan lives in `TASKS.md` in your project root. Claude always has it in view and follows it: one current task, a plan you approve before any code, and a review summary when the work is done. Only you mark a task done.
 
-Version 2. It covers the kickoff, planning milestone by milestone, and working through tasks. It also keeps a work log, shows progress at the top of `TASKS.md`, and has an optional strict plan mode.
+Version 3. It covers the kickoff, planning milestone by milestone, and working through tasks. It also keeps a work log, warns when Claude strays from a task's files, shows progress at the top of `TASKS.md` and on a local board page, and can commit each confirmed task. Strict plan mode and commit-per-task are optional.
 
 ## Requirements
 
@@ -29,6 +29,7 @@ After editing the plugin's files, run `/reload-plugins` in the session.
 | `/tasktrail:start [T#]` | Makes a task current (default: the next one), writes a plan and waits for `ok plan`. Refuses a task whose dependencies aren't done and names what's blocking it. |
 | `/tasktrail:add [M#:] <description>` | Adds your tasks (split if you list several) with who-tags and "Done when" conditions |
 | `/tasktrail:later <note>` | Parks an idea under "Later" without interrupting anything |
+| `/tasktrail:board` | Writes a local HTML progress page, `.tasktrail/board.html`, with milestone progress bars, what's happening now, and a timeline of finished tasks and milestones. It's kept out of git. |
 
 ## Confirmations (type these as plain messages)
 
@@ -52,7 +53,7 @@ tasktrail applies these to `TASKS.md` itself. A confirmation that can't apply (f
 | SessionStart | `inject_context.py` | Gives Claude the working rules and progress overview, and shows you a two-line orientation |
 | UserPromptSubmit | `on_prompt.py` | Applies your confirmations (`handle_confirm.py`), then adds a compact reminder built from a fresh read of `TASKS.md` (`inject_context.py`). Running both in one process avoids a race, because hooks run in parallel. |
 | PreToolUse (Edit, Write, MultiEdit, NotebookEdit, Bash) | `guard_done.py` | Blocks Claude from ticking tasks, completing or reviewing milestones, moving the current milestone, approving plans, moving suggestions into milestones, or removing `(proposed)`. Also blocks: secrets going into `TASKS.md`, edits to the generated Progress block or the work log, and code edits before `ok plan` in strict mode. |
-| PostToolUse (Edit, Write, MultiEdit, NotebookEdit) | `log_edit.py` | Records each file Claude changes under the current task in `.tasktrail/log.md` |
+| PostToolUse (Edit, Write, MultiEdit, NotebookEdit) | `log_edit.py` | Records each file Claude changes under the current task in `.tasktrail/log.md`. If the task has a `Files:` list, an edit outside it is marked, and both you and Claude get a one-line note (once per file). |
 | Stop | `review_check.py` | If a reply set a task to "ready for review" without a review summary, asks Claude for one, once. It never blocks twice in a row (`stop_hook_active`). |
 
 Planning grows as you go: only the current milestone has tasks, and the next one is broken down at the milestone review, when what you've learned can shape it. A hidden `<!-- tasktrail: last-ids … -->` comment at the end of `TASKS.md` records the highest IDs once something has been removed, so IDs are never reused.
@@ -67,6 +68,16 @@ Planning grows as you go: only the current milestone has tasks, and the next one
 | The Progress block at the top of `TASKS.md` | tasktrail, after each confirmation | A progress overview that also shows on GitHub. Don't edit it. |
 | `.tasktrail/log.md` | tasktrail, after each edit | The work log: which files changed, per task, with times. Commit it or add it to `.gitignore`, as you prefer. |
 | `.tasktrail/config.json` | You | Settings for this project (below) |
+| `.tasktrail/board.html` | `/tasktrail:board` | The local progress page; `.tasktrail/.gitignore` keeps it out of git |
+
+A task can list the files it expects to touch. Claude writes this line when it plans the task:
+
+```markdown
+- [ ] T4 Post a recipe form [claude]
+  - Files: src/components/RecipeForm.jsx, src/app/api/recipes/, src/**/*.test.js
+```
+
+Entries can be paths, folders or globs. Edits outside the list show up as drift warnings, and the review summary has to explain them.
 
 ## Settings
 
@@ -75,6 +86,7 @@ Planning grows as you go: only the current milestone has tasks, and the next one
 | `strict_plan_mode` | `false` | Until the current task's plan is approved, Claude can't edit any file except `TASKS.md`. This includes the time when no task is in progress, and `[you]` tasks. A `quick:` message is exempt. |
 | `progress_block` | `true` | Keeps the generated Progress block at the top of `TASKS.md` |
 | `understanding_check` | `false` | Review summaries end with one or two short questions that check you understand the change |
+| `commit_per_task` | `false` | When you type `done T#`, tasktrail makes one git commit with the task title as the message. It contains the task's files from the work log, plus `TASKS.md` and the log. Anything else you've changed or staged stays as it is and is listed instead. It never commits `.env` files, and it skips the commit if a file looks like it contains a secret. Your git hooks run as usual, with a 40-second limit. |
 
 Set them per project in `.tasktrail/config.json`, for example `{"strict_plan_mode": true}`. Claude may turn strict mode on when you ask, but only you can turn it off. For an installed plugin, `/plugin configure` sets your defaults for every project, and a project's `config.json` overrides them. Plugins loaded with `--plugin-dir` don't receive plugin settings, so use `config.json` there.
 
