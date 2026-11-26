@@ -3,7 +3,7 @@ name: add
 description: Add your own task or tasks to the current milestone, or to a named one with "M3: …". Claude splits combined requests and proposes who-tags and "Done when" conditions.
 disable-model-invocation: true
 argument-hint: "[M#:] <task description>"
-allowed-tools: Bash(python3 *)
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" *)
 ---
 
 # tasktrail add
@@ -13,7 +13,7 @@ The user wants to add: **$ARGUMENTS**
 Current state of `TASKS.md`, computed by tasktrail just now:
 
 ```
-!`python3 -B "${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" add --project "${CLAUDE_PROJECT_DIR}"`
+!`"${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" add --project "${CLAUDE_PROJECT_DIR}"`
 ```
 
 These are the user's own tasks, so they become real tasks right away. Don't put them under Suggested and don't mark them `(proposed)`.

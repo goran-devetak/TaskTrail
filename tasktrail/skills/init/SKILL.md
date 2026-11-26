@@ -3,7 +3,7 @@ name: init
 description: Kickoff for a new or existing project. Claude interviews you, suggests a tech stack, proposes milestones and the first tasks, and writes TASKS.md only after you say ok.
 disable-model-invocation: true
 argument-hint: "[your idea, in a sentence or two]"
-allowed-tools: Bash(python3 *)
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" *)
 ---
 
 # tasktrail kickoff
@@ -13,7 +13,7 @@ The user's idea, if they gave one: **$ARGUMENTS**
 tasktrail checked the project folder just now:
 
 ```
-!`python3 -B "${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" init --project "${CLAUDE_PROJECT_DIR}"`
+!`"${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" init --project "${CLAUDE_PROJECT_DIR}"`
 ```
 
 This is a conversation over several messages. **Don't write `TASKS.md` or any other file, and don't run commands that change anything (`git init`, installs, scaffolding), until the user says ok to the full draft.** Planning happens in chat. The building happens later, task by task.

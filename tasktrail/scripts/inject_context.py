@@ -19,6 +19,7 @@ import re
 import sys
 from typing import List, Optional
 
+sys.dont_write_bytecode = True  # keep the plugin folder free of __pycache__
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import progress  # noqa: E402
 import settings  # noqa: E402

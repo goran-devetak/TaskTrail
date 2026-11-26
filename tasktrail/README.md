@@ -7,17 +7,35 @@ Version 3. It covers the kickoff, planning milestone by milestone, and working t
 ## Requirements
 
 - Claude Code with plugin support
-- `python3` on your `PATH` (standard library only, nothing to install)
+- Python 3.9 or newer available as `python3` (standard library only, nothing to install)
+- `git`, only if you turn on `commit_per_task`
 
-## Try it
+## Install
 
-```bash
-claude plugin validate ./tasktrail
-cd your-project            # a folder with a TASKS.md (see templates/TASKS.md)
-claude --plugin-dir /path/to/tasktrail
+In Claude Code:
+
+```
+/plugin marketplace add goran-devetak/TaskTrail
+/plugin install tasktrail@tasktrail
 ```
 
-After editing the plugin's files, run `/reload-plugins` in the session.
+From a terminal, run `claude plugin marketplace add goran-devetak/TaskTrail`, then `claude plugin install tasktrail@tasktrail`.
+
+Then open your project and run `/tasktrail:init` to start a plan, or `/tasktrail:status` if the project already has a `TASKS.md`.
+
+To try a local copy without installing, run `claude --plugin-dir ./tasktrail` from a checkout of the repo. After editing the plugin's files, run `/reload-plugins`.
+
+## What it runs, reads and writes
+
+- **Runs:** only the Python scripts in `scripts/`, started by Claude Code's hooks (session start, each message you send, before and after Claude's file edits and shell commands, and when Claude finishes a reply) and by the skills. It runs `git` only when `commit_per_task` is on, and then only in your project.
+- **Reads:** your project's `TASKS.md` and `.tasktrail/` folder. When a hook fires, it also reads the file Claude is about to edit, so it can check the change. With `commit_per_task` on, it reads the task's changed files once, to make sure none of them looks like a secret.
+- **Writes:**
+  - `TASKS.md`, only when you type a confirmation such as `done T4`
+  - `.tasktrail/log.md`, `.tasktrail/board.html` and `.tasktrail/.gitignore`
+  - git commits, only with `commit_per_task` on
+  - a small per-session state file (how the current turn started) in the plugin's data folder
+- **Network:** none. It sends and fetches nothing, and the board page loads no external files.
+- **Blocks:** some of Claude's tool calls, as described below. It never changes Claude's permission settings.
 
 ## Commands
 

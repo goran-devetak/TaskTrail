@@ -3,7 +3,7 @@ name: breakdown
 description: Propose tasks for a milestone that isn't broken down yet. They're written as "(proposed)" and become real tasks only when you type "approve M#".
 disable-model-invocation: true
 argument-hint: "<M#>"
-allowed-tools: Bash(python3 *)
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" *)
 ---
 
 # tasktrail breakdown
@@ -13,7 +13,7 @@ Milestone to break down: **$ARGUMENTS** (if this is empty, use the default below
 tasktrail read `TASKS.md` just now:
 
 ```
-!`python3 -B "${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" breakdown --project "${CLAUDE_PROJECT_DIR}"`
+!`"${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" breakdown --project "${CLAUDE_PROJECT_DIR}"`
 ```
 
 ## 1. Check the milestone

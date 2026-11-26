@@ -7,6 +7,9 @@ from helpers import TODAY, ProjectCase, fixture, tf
 
 import worklog  # noqa: E402
 
+# Fake key, split so no file in the repo contains a whole key-like string.
+FAKE_STRIPE = "sk_" + "live_abcdefghijklmnop123456"
+
 WITH_FILES = fixture().replace(
     "  - Status: in progress\n",
     "  - Status: in progress\n  - Files: src/components/RecipeForm.jsx, src/api/, `src/**/*.test.js`\n",
@@ -155,12 +158,12 @@ class CommitPerTask(V3Case):
     def test_secret_stops_commit(self):
         self.config(commit_per_task=True)
         self.post("src/config.js", created=True)
-        self.make("src/config.js", 'const key = "sk_live_abcdefghijklmnop123456";\n')
+        self.make("src/config.js", 'const key = "' + FAKE_STRIPE + '";\n')
         out = self.prompt("done T4")
         self.assertEqual(self.git("log", "--format=%s").splitlines(), ["start"])
         c = ctx(out)
         self.assertIn("wasn't committed: src/config.js seems to contain a Stripe key", c)
-        self.assertNotIn("sk_live_abcdefghijklmnop123456", c)
+        self.assertNotIn(FAKE_STRIPE, c)
         self.assertTrue(self.doc().task("T4").is_done)  # the task is still confirmed
 
     def test_other_staged_work_is_left_alone(self):

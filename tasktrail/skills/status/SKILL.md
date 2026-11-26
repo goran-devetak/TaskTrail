@@ -2,7 +2,7 @@
 name: status
 description: Show tasktrail progress, with milestone bars, the current task, what's waiting on you, the next task and pending suggestions.
 disable-model-invocation: true
-allowed-tools: Bash(python3 *)
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" *)
 ---
 
 # tasktrail status
@@ -10,7 +10,7 @@ allowed-tools: Bash(python3 *)
 tasktrail computed this overview from `TASKS.md` just now:
 
 ```
-!`python3 -B "${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" status --project "${CLAUDE_PROJECT_DIR}"`
+!`"${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" status --project "${CLAUDE_PROJECT_DIR}"`
 ```
 
 Show the overview to the user exactly as printed above, inside a code block. Don't recompute it, reformat it or add hype. After it, add at most one short line saying what the user could do next, using the first of these that applies:

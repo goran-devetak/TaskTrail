@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/inject_context.py\"",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/inject_context.py\"",
             "timeout": 15
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/on_prompt.py\"",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/on_prompt.py\"",
             "timeout": 60
           }
         ]
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/guard_done.py\"",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/guard_done.py\"",
             "timeout": 15
           }
         ]
@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/log_edit.py\"",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/log_edit.py\"",
             "timeout": 15
           }
         ]
@@ -52,7 +52,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/review_check.py\"",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/review_check.py\"",
             "timeout": 15
           }
         ]

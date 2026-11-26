@@ -3,7 +3,7 @@ name: start
 description: Make a task current (by default the next one), write a short plan for it, and wait for "ok plan" before writing code. Refuses tasks whose dependencies aren't done.
 disable-model-invocation: true
 argument-hint: "[T#]"
-allowed-tools: Bash(python3 *)
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" *)
 ---
 
 # tasktrail start
@@ -13,7 +13,7 @@ Requested task: **$ARGUMENTS** (if this is empty, use the default task below)
 tasktrail checked `TASKS.md` just now:
 
 ```
-!`python3 -B "${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" start --project "${CLAUDE_PROJECT_DIR}"`
+!`"${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" start --project "${CLAUDE_PROJECT_DIR}"`
 ```
 
 The check above decides whether the task can start. Follow it, and don't second-guess the dependency logic.

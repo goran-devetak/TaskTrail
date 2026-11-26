@@ -228,10 +228,10 @@ class StrictMode(V2Case):
 class Secrets(V2Case):
     def test_blocks_keys_in_tasks_file(self):
         cases = [
-            "  - Key: IMAGE_API_KEY=sk_live_abc123DEF456ghi789",
+            "  - Key: IMAGE_API_KEY=" "sk_" "live_abc123DEF456ghi789",
             "  - Token: ghp_" + "a1B2" * 9,
-            "  - DB: postgres://app:Sup3rS3cret@db.example.com/app",
-            "  - AWS: AKIAABCDEFGHIJKLMNOP",
+            "  - DB: postgres://app:" "Sup3rS3cret@db.example.com/app",
+            "  - AWS: " "AKIA" "ABCDEFGHIJKLMNOP",
         ]
         for line in cases:
             with self.subTest(line=line):
@@ -239,7 +239,7 @@ class Secrets(V2Case):
                 self.assertTrue(denied(out))
                 reason = out["hookSpecificOutput"]["permissionDecisionReason"]
                 self.assertIn("into TASKS.md", reason)
-                value = line.split(":", 1)[1].strip().split("=")[-1]
+                value = line.split(":", 1)[1].strip().split("=")[-1].split("//")[-1]
                 self.assertNotIn(value, reason)
 
     def test_variable_names_are_fine(self):
@@ -247,7 +247,7 @@ class Secrets(V2Case):
         self.assertIsNone(self.edit(self.path, "  - Depends on: T4, T5\n", new))
 
     def test_existing_secret_does_not_block_other_edits_but_warns(self):
-        self.write(fixture().replace("## Later\n", "## Later\n- old note token: abcdef1234567890xyz\n"))
+        self.write(fixture().replace("## Later\n", "## Later\n- old note token" ": abcdef1234567890xyz\n"))
         self.assertIsNone(self.edit(self.path, "Status: in progress", "Status: ready for review"))
         d = self.doc()
         warning = next(w for w in d.warnings if "secret" in w)

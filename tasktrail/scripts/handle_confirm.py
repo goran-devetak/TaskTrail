@@ -25,6 +25,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import List, Optional
 
+sys.dont_write_bytecode = True  # keep the plugin folder free of __pycache__
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gitcommit  # noqa: E402
 import progress  # noqa: E402
