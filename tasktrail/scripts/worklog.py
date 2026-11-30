@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
-"""The work log: .tasktrail/log.md lists the files Claude changed, per task.
+"""The log: .tasktrail/log.md, the history TASKS.md doesn't keep.
 
-One section per task, one line per file:
+One section per task: the files Claude changed, and once the user confirms
+the task, the date and the details that were under it in TASKS.md:
 
   ## T4 Post a recipe form
   - `src/recipeForm.js` · edited · 3 changes · 2026-11-26 14:03 → 2026-11-26 14:10
 
-Written only by tasktrail's PostToolUse hook; the guard keeps Claude from
-editing it. Updates take a file lock, because Claude can edit several files
-in parallel.
+  Done 2026-11-30 (M2 Recipes)
+    - Done when:
+      - A recipe can be saved
+    - Plan (approved):
+      1. Form component
+
+Written only by tasktrail's hooks; the guard keeps Claude from editing it.
+Updates take a file lock, because Claude can edit several files in parallel.
 """
 from __future__ import annotations
 
 import os
 import re
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 try:
     import fcntl
@@ -24,9 +30,9 @@ except ImportError:  # Windows: no locking, best effort
 import settings
 
 HEADER = [
-    "# tasktrail work log",
+    "# tasktrail log",
     "",
-    "Files Claude changed, grouped by task. tasktrail writes this after every edit; don't edit it by hand.",
+    "Written by tasktrail: the files changed for each task, and each finished task's details.",
     "",
 ]
 OUTSIDE = "Outside any task"
@@ -35,6 +41,9 @@ _LINE = re.compile(
     r"^- `(?P<path>.+?)` · (?P<kind>created|edited) · (?P<n>\d+) changes? · (?P<first>[^→·]+?)"
     r"(?: → (?P<last>[^·]+?))?(?: · (?P<drift>outside Files))?$"
 )
+_DONE = re.compile(r"^Done (\d{4}-\d{2}-\d{2})\b")
+_FEEDBACK = re.compile(r"^\s*[-*+]\s+Feedback\b", re.I)
+_TASK_HEADING = re.compile(r"^## (T\d+)\b")
 
 
 def _section_title(task_id: Optional[str], title: str) -> str:
@@ -79,11 +88,70 @@ def update(
             keep = tail or (f" · {DRIFT}" if m.group("drift") else "")
             lines[i] = f"- `{path}` · {kind} · {n} changes · {m.group('first').strip()} → {stamp}{keep}"
             return lines
-    insert_at = e
-    while insert_at > s + 1 and not lines[insert_at - 1].strip():
-        insert_at -= 1
+    # New files go after the section's last file line, above any archived details.
+    insert_at = s + 1
+    for i in range(s + 1, e):
+        if _LINE.match(lines[i]):
+            insert_at = i + 1
     lines.insert(insert_at, f"- `{path}` · {'created' if created else 'edited'} · 1 change · {stamp}{tail}")
     return lines
+
+
+def add_archive(lines: List[str], task_id: str, title: str, date: str, milestone: str, details: List[str]) -> List[str]:
+    """Append 'Done <date>' and the task's details to its section."""
+    lines = list(lines) if lines else list(HEADER)
+    heading = _section_title(task_id, title)
+    s = _find_section(lines, heading, task_id)
+    if s < 0:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ["", f"## {heading}"]
+        s = len(lines) - 1
+    e = _section_end(lines, s)
+    while e > s + 1 and not lines[e - 1].strip():
+        e -= 1
+    block = ["", f"Done {date}" + (f" ({milestone})" if milestone else "")]
+    indents = [len(d) - len(d.lstrip()) for d in details if d.strip()]
+    cut = min(indents) if indents else 0
+    for d in details:
+        d = d[cut:] if d.strip() else ""
+        # A line starting with "#" would read as a heading and split the section.
+        block.append("  " + d if d.startswith("#") else d)
+    if e < len(lines):
+        block.append("")
+    return lines[:e] + block + lines[e:]
+
+
+def archive(project: str, task_id: str, title: str, date: str, milestone: str, details: List[str]) -> None:
+    _locked_update(project, lambda lines: add_archive(lines, task_id, title, date, milestone, details))
+
+
+def history(project: str) -> Tuple[Dict[str, str], Dict[str, int]]:
+    """({task id: last done date}, {task id: archived 'not yet' rounds}) from the log."""
+    dates: Dict[str, str] = {}
+    rounds: Dict[str, int] = {}
+    try:
+        with open(settings.log_path(project), encoding="utf-8", errors="replace") as f:
+            lines = f.read().split("\n")
+    except OSError:
+        return dates, rounds
+    tid = None
+    for line in lines:
+        m = _TASK_HEADING.match(line)
+        if m:
+            tid = m.group(1)
+            continue
+        if line.startswith("## "):
+            tid = None
+            continue
+        if tid is None:
+            continue
+        d = _DONE.match(line)
+        if d:
+            dates[tid] = d.group(1)
+        elif _FEEDBACK.match(line):
+            rounds[tid] = rounds.get(tid, 0) + 1
+    return dates, rounds
 
 
 def _flagged(lines: List[str], task_id: Optional[str], path: str) -> bool:
@@ -101,10 +169,19 @@ def record(
     project: str, task_id: Optional[str], title: str, path: str, created: bool, stamp: str, outside: bool = False
 ) -> bool:
     """Log the edit. Returns True the first time a file is flagged as outside the task's Files list."""
-    d = settings.tasktrail_dir(project)
-    os.makedirs(d, exist_ok=True)
-    p = settings.log_path(project)
-    fd = os.open(p, os.O_RDWR | os.O_CREAT, 0o644)
+    flagged = []
+
+    def change(lines: List[str]) -> List[str]:
+        flagged.append(outside and not _flagged(lines, task_id, path))
+        return update(lines, task_id, title, path, created, stamp, outside)
+
+    _locked_update(project, change)
+    return flagged[0]
+
+
+def _locked_update(project: str, change) -> None:
+    os.makedirs(settings.tasktrail_dir(project), exist_ok=True)
+    fd = os.open(settings.log_path(project), os.O_RDWR | os.O_CREAT, 0o644)
     with os.fdopen(fd, "r+", encoding="utf-8", newline="") as f:
         if fcntl is not None:
             fcntl.flock(f.fileno(), fcntl.LOCK_EX)
@@ -112,12 +189,10 @@ def record(
         lines = text.split("\n") if text else []
         if lines and lines[-1] == "":
             lines.pop()
-        first_flag = outside and not _flagged(lines, task_id, path)
-        new = update(lines, task_id, title, path, created, stamp, outside)
+        new = change(lines)
         f.seek(0)
         f.write("\n".join(new) + "\n")
         f.truncate()
-    return first_flag
 
 
 def files_for(project: str, task_id: Optional[str]) -> List[str]:

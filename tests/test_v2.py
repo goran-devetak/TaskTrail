@@ -2,7 +2,7 @@ import json
 import os
 import unittest
 
-from helpers import TODAY, ProjectCase, fixture, strip_block, tf
+from helpers import T6_LINE, TODAY, ProjectCase, fixture, strip_block, tf
 
 import progress  # noqa: E402
 import settings  # noqa: E402
@@ -72,14 +72,16 @@ class Settings(V2Case):
 
 class ProgressBlock(V2Case):
     def test_written_after_confirmation_and_replaced(self):
+        self.config(progress_block=True)
         self.prompt("done T4")
         text = self.read()
         lines = text.split("\n")
         self.assertEqual(lines[0], "# Recipe-sharing app")
         self.assertEqual(lines[1], "")
-        self.assertTrue(lines[2].startswith("<!-- tasktrail:progress"))
+        self.assertEqual(lines[2], "<!-- tasktrail:progress -->")
+        self.assertEqual(lines[3], "```text")
         self.assertIn("M2 Recipes        █████░░░░░  2/4 tasks", text)
-        self.assertIn(f"_Updated {TODAY}_", text)
+        self.assertNotIn(TODAY, text)
         self.prompt("done T5")
         text = self.read()
         self.assertEqual(text.count("<!-- tasktrail:progress"), 1)
@@ -88,14 +90,15 @@ class ProgressBlock(V2Case):
         d = self.doc()
         self.assertEqual(d.warnings, [])
         self.assertEqual([t.id for t in d.tasks], ["T1", "T2", "T3", "T4", "T5", "T6", "T7"])
-        self.assertIn("## Goal", strip_block(text).split("\n")[2])
+        self.assertEqual(d.goal, tf.parse(fixture()).goal)
+        self.assertEqual(strip_block(text).split("\n")[2], "A web app where people share and search recipes.")
 
-    def test_can_be_turned_off(self):
-        self.config(progress_block=False)
+    def test_off_by_default(self):
         self.prompt("done T4")
         self.assertNotIn("tasktrail:progress", self.read())
 
     def test_claude_cannot_edit_it(self):
+        self.config(progress_block=True)
         self.prompt("done T4")
         out = self.edit(self.path, "2/4 tasks", "4/4 tasks")
         self.assertTrue(denied(out))
@@ -235,7 +238,7 @@ class Secrets(V2Case):
         ]
         for line in cases:
             with self.subTest(line=line):
-                out = self.edit(self.path, "  - Depends on: T4, T5\n", "  - Depends on: T4, T5\n" + line + "\n")
+                out = self.edit(self.path, T6_LINE, T6_LINE + line + "\n")
                 self.assertTrue(denied(out))
                 reason = out["hookSpecificOutput"]["permissionDecisionReason"]
                 self.assertIn("into TASKS.md", reason)
@@ -243,15 +246,16 @@ class Secrets(V2Case):
                 self.assertNotIn(value, reason)
 
     def test_variable_names_are_fine(self):
-        new = "  - Depends on: T4, T5\n  - Steps for you:\n    1. Put the key in `.env` as `STRIPE_API_KEY` (never here)\n"
-        self.assertIsNone(self.edit(self.path, "  - Depends on: T4, T5\n", new))
+        new = "- [ ] T5 Create image hosting account [you]\n  - Steps for you:\n    1. Put the key in `.env` as `STRIPE_API_KEY`\n"
+        self.assertIsNone(self.edit(self.path, "- [ ] T5 Create image hosting account [you]\n", new))
 
     def test_existing_secret_does_not_block_other_edits_but_warns(self):
         self.write(fixture().replace("## Later\n", "## Later\n- old note token" ": abcdef1234567890xyz\n"))
         self.assertIsNone(self.edit(self.path, "Status: in progress", "Status: ready for review"))
         d = self.doc()
         warning = next(w for w in d.warnings if "secret" in w)
-        self.assertIn("line 50", warning)
+        line_no = self.read().split("\n").index("- old note token" ": abcdef1234567890xyz") + 1
+        self.assertIn(f"line {line_no}", warning)
         self.assertNotIn("abcdef1234567890xyz", warning)
 
 
@@ -281,6 +285,12 @@ class ReviewCheck(V2Case):
         msg = "**What changed:** src/a.js (form)\n**How to test it:** 1. run npm test\n**Uncertain:** none"
         self.assertIsNone(self.stop(msg))
 
+    def test_short_summary_headings(self):
+        import review_check
+
+        self.assertTrue(review_check.has_summary("**Changed:**\n- src/a.js: the form\n\n**How to test:**\n1. npm test"))
+        self.assertFalse(review_check.has_summary("Nothing changed yet. How to test comes later."))
+
     def test_only_on_the_transition(self):
         self.set_ready()
         self.prompt("what's a slug?")  # turn starts with T4 already ready for review
@@ -307,7 +317,7 @@ class SessionFacts(V2Case):
         c = ctx(out)
         self.assertIn("Strict plan mode is on", c)
         self.assertIn("Understanding check is on", c)
-        self.assertIn("work log", c)
+        self.assertIn(".tasktrail/log.md", c)
 
 
 if __name__ == "__main__":

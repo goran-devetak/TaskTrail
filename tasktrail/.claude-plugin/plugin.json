@@ -1,7 +1,7 @@
 {
   "name": "tasktrail",
   "displayName": "TaskTrail",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Build a project one task at a time from a TASKS.md plan: Claude follows the plan and writes plans and review summaries, and only you approve plans and mark tasks done.",
   "author": {
     "name": "goran-devetak",
@@ -30,8 +30,8 @@
     "progress_block": {
       "type": "boolean",
       "title": "Progress block in TASKS.md",
-      "description": "Keep a generated progress overview at the top of TASKS.md, rewritten after each confirmation, so progress also shows on GitHub.",
-      "default": true
+      "description": "Keep a progress overview at the top of TASKS.md, so progress also shows on GitHub. Off by default; /tasktrail:status shows the same.",
+      "default": false
     },
     "understanding_check": {
       "type": "boolean",

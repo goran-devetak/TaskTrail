@@ -21,7 +21,7 @@ from typing import Dict, Optional, Tuple
 
 DEFAULTS: Dict[str, bool] = {
     "strict_plan_mode": False,
-    "progress_block": True,
+    "progress_block": False,
     "understanding_check": False,
     "commit_per_task": False,
 }

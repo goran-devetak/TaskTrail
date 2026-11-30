@@ -1,7 +1,7 @@
 import os
 import unittest
 
-from helpers import TODAY, ProjectCase, fixture, strip_block, tf
+from helpers import M3_GOAL, T6_LINE, TODAY, ProjectCase, fixture, strip_block, tf
 
 
 def ctx(out):
@@ -19,13 +19,19 @@ class Confirmations(ProjectCase):
         d = self.doc()
         t4 = d.task("T4")
         self.assertTrue(t4.checked)
-        self.assertEqual(t4.confirmed_date, TODAY)
-        self.assertIsNone(t4.field("status"))
-        self.assertTrue(t4.plan_approved)  # details kept
+        self.assertEqual(t4.confirmed_date, TODAY)  # from the log
+        self.assertEqual(t4.fields, [])  # one line again
+        self.assertIn("- [x] T4 Post a recipe form\n- [ ] T5", self.read())
+        self.assertNotIn(TODAY, self.read())
+        with open(os.path.join(self.dir, ".tasktrail", "log.md")) as f:
+            log = f.read()
+        self.assertIn(f"## T4 Post a recipe form\n\nDone {TODAY} (M2 Recipes)\n- Done when:\n", log)
+        self.assertIn("- Plan (approved):\n  1. Form component", log)
+        self.assertNotIn("Status:", log)
         c = ctx(out)
         self.assertIn("The user confirmed T4", c)
         self.assertIn("The next task is T5", c)
-        self.assertEqual(out["systemMessage"], f"tasktrail: T4 marked done ({TODAY}).")
+        self.assertEqual(out["systemMessage"], "tasktrail: T4 done.")
 
     def test_done_case_insensitive_with_trailing_text(self):
         self.prompt("Done t4, nice work!")
@@ -44,7 +50,7 @@ class Confirmations(ProjectCase):
         cases = {
             "done T99": "there's no task T99",
             "done T7": "T7 is still a suggestion",
-            "done T1": "T1 is already done (confirmed 2026-11-26)",
+            "done T1": "T1 is already done.",
         }
         for text, msg in cases.items():
             with self.subTest(text=text):
@@ -54,7 +60,7 @@ class Confirmations(ProjectCase):
         self.assertEqual(self.read(), fixture())
 
     def test_done_proposed_blocks(self):
-        self.write(fixture().replace("(not broken down yet)\n", "- [ ] T8 Sign-up form [claude] (proposed)\n", 1))
+        self.write(fixture().replace(M3_GOAL, M3_GOAL + "- [ ] T8 Sign-up form (proposed)\n", 1))
         out = self.prompt("done T8")
         self.assertIn("only proposed for M3", out["reason"])
 
@@ -64,9 +70,24 @@ class Confirmations(ProjectCase):
         t4 = self.doc().task("T4")
         self.assertEqual(t4.status, "in progress")
         self.assertEqual(t4.feedback[-1].value, "the error message is missing")
-        self.assertEqual(t4.feedback[-1].qual, TODAY)
         self.assertIn("the error message is missing", ctx(out))
-        self.assertIn(f"  - Feedback ({TODAY}): the error message is missing", self.read())
+        self.assertIn("  - Feedback: the error message is missing", self.read())
+
+    def test_done_archives_feedback_rounds(self):
+        self.prompt("not yet T4: the error message is missing")
+        self.prompt("done T4")
+        d = self.doc()
+        self.assertEqual(d.task("T4").rounds, 1)
+        with open(os.path.join(self.dir, ".tasktrail", "log.md")) as f:
+            self.assertIn("- Feedback: the error message is missing", f.read())
+
+    def test_not_yet_after_done_points_to_the_log(self):
+        self.prompt("done T4")
+        out = self.prompt("not yet T4: broken on mobile")
+        t4 = self.doc().task("T4")
+        self.assertEqual(t4.status, "in progress")
+        self.assertIsNone(t4.confirmed_date)
+        self.assertIn("archived in .tasktrail/log.md under T4", ctx(out))
 
     def test_not_yet_reopens_done_task_and_milestone(self):
         self.prompt("done T4")
@@ -93,7 +114,7 @@ class Confirmations(ProjectCase):
         self.write(fixture().replace("  - Status: in progress\n", ""))
         out = self.prompt("ok plan")
         self.assertIn("no task is in progress", out["reason"])
-        self.write(fixture().replace("- [ ] T6 Upload a photo with a recipe [claude]", "- [ ] T6 Upload a photo with a recipe [claude]\n  - Status: in progress"))
+        self.write(fixture().replace(T6_LINE, T6_LINE + "  - Status: in progress\n"))
         out = self.prompt("ok plan T6")
         self.assertIn("T6 has no plan", out["reason"])
 
@@ -101,7 +122,7 @@ class Confirmations(ProjectCase):
         out = self.prompt("please mark T4 as done")
         self.assertNotIn("decision", out)
         self.assertEqual(self.read(), fixture())
-        self.assertIn("Current task: T4 Post a recipe form [claude], status: in progress", ctx(out))
+        self.assertIn("Current task: T4 Post a recipe form, status: in progress", ctx(out))
 
 
 class Reminder(ProjectCase):
@@ -113,7 +134,7 @@ class Reminder(ProjectCase):
     def test_contents(self):
         c = ctx(self.prompt())
         for needle in (
-            "Current task: T4 Post a recipe form [claude], status: in progress",
+            "Current task: T4 Post a recipe form, status: in progress",
             "Done when: A recipe with title, ingredients and steps can be saved | Empty title shows an error",
             "Plan (approved): Form component | POST /api/recipes endpoint | Validation",
             "Next: T6 Upload a photo with a recipe (after T4, T5)",
@@ -126,13 +147,9 @@ class Reminder(ProjectCase):
 
     def test_hand_edit_picked_up(self):
         # Reorder: T6 above T5 and drop its dependencies.
-        text = fixture().replace("  - Depends on: T4, T5\n", "")
-        lines = text.split("\n")
-        i5 = lines.index("- [ ] T5 Create image hosting account [you]")
-        i6 = lines.index("- [ ] T6 Upload a photo with a recipe [claude]")
-        block5 = lines[i5:i6]
-        lines[i5:i6 + 1] = [lines[i6]] + block5
-        self.write("\n".join(lines))
+        text = fixture().replace(T6_LINE, "")
+        text = text.replace("- [ ] T5 Create", "- [ ] T6 Upload a photo with a recipe\n- [ ] T5 Create")
+        self.write(text)
         c = ctx(self.prompt())
         self.assertIn("Next: T6 Upload a photo with a recipe\n", c)
 
@@ -173,14 +190,14 @@ class SessionStart(ProjectCase):
         c = ctx(out)
         self.assertIn("Only the user marks tasks done", c)
         self.assertIn("M2 Recipes        ███░░░░░░░  1/4 tasks", c)
-        self.assertIn("two-line session orientation", c)
+        self.assertIn("already saw this orientation", c)
         self.assertEqual(len(out["systemMessage"].split("\n")), 2)
-        self.assertLess(len(c), 9000)
+        self.assertLess(len(c), 3000)
 
     def test_compact_skips_orientation(self):
         out = self.start("compact")
         self.assertNotIn("systemMessage", out)
-        self.assertNotIn("session orientation", ctx(out))
+        self.assertNotIn("already saw this orientation", ctx(out))
 
     def test_no_file(self):
         os.remove(self.path)

@@ -17,6 +17,11 @@ import tasks_file as tf  # noqa: E402
 
 TODAY = "2026-11-30"
 
+# Lines of tests/fixtures/example.md that tests anchor their edits to.
+T6_LINE = "- [ ] T6 Upload a photo with a recipe (after T4, T5)\n"
+T7_LINE = "- [ ] T7 Handle very long ingredient lists (M2)"
+M3_GOAL = "People can sign up and only edit their own recipes.\n"
+
 
 def strip_block(text):
     """TASKS.md text without tasktrail's generated Progress block."""
@@ -67,7 +72,8 @@ class ProjectCase(unittest.TestCase):
             f.write(text)
 
     def doc(self):
-        return tf.parse(self.read())
+        """The plan as the hooks see it, with the log's history (done dates)."""
+        return tf.load(self.path)[0]
 
     def hook(self, script, payload):
         """Run a hook script like Claude Code does; returns (parsed stdout or text, stderr, code)."""

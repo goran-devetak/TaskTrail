@@ -2,7 +2,7 @@
 """UserPromptSubmit: apply the user's confirmation messages to TASKS.md.
 
 These run on the user's own message, so this script edits the file itself:
-  done T4                    tick T4 with today's date (last task: milestone review)
+  done T4                    tick T4 and move its details to the log (last task: milestone review)
   not yet T4: <feedback>     back to "in progress" with the feedback
   ok plan [T4]               mark the current task's plan approved
   approve T7 [after T5 | in M3]   move a suggestion into a milestone
@@ -31,6 +31,7 @@ import gitcommit  # noqa: E402
 import progress  # noqa: E402
 import settings  # noqa: E402
 import tasks_file as tf  # noqa: E402
+import worklog  # noqa: E402
 
 _DONE = re.compile(r"^\s*done\s*:?\s+(T\d+)\b[\s,.:;!\-–—]*(?P<rest>.*)$", re.I | re.S)
 _NOT_YET = re.compile(r"^\s*not\s+yet\s*:?\s+(T\d+)\b\s*[:,.\-–—]?\s*(?P<rest>.*)$", re.I | re.S)
@@ -60,6 +61,7 @@ class Outcome:
     doc: Optional[tf.Document] = None  # updated document to save
     changed: bool = False
     task_id: Optional[str] = None  # the task a `done T#` confirmed
+    archive: Optional[tuple] = None  # (id, title, milestone, details) for the log
 
 
 def match(prompt: str):
@@ -107,17 +109,18 @@ def do_done(doc: tf.Document, tid: str, today: str) -> Outcome:
         out.block = bad
         return out
     if t.is_done:
-        when = f" (confirmed {t.confirmed_date})" if t.confirmed_date else ""
-        out.block = f"tasktrail: {tid} is already done{when}."
+        out.block = f"tasktrail: {tid} is already done."
         return out
     before = t.status or "to do"
     out.task_id = tid
+    details = [d for d in tf.task_details(doc, tid) if not re.match(r"^\s*[-*+]\s+status\s*:", d, re.I)]
+    out.archive = (tid, t.title, t.milestone.label if t.milestone else "", details)
     doc = tf.set_checked(doc, tid, True, today)
-    doc = tf.set_status(doc, tid, None)
+    doc = tf.collapse_task(doc, tid)
     t = doc.task(tid)
     ms = t.milestone
     out.notes.append(
-        f"The user confirmed {t.label()} as done; tasktrail ticked it in TASKS.md (confirmed {today})."
+        f"The user confirmed {t.label()} as done. tasktrail ticked it and moved its details to .tasktrail/log.md."
         + ("" if before == "ready for review" else f" Its status had been '{before}'.")
     )
     if ms is not None and ms is doc.current_milestone and ms.all_done:
@@ -127,10 +130,10 @@ def do_done(doc: tf.Document, tid: str, today: str) -> Outcome:
             "The milestone review comes next."
         )
         out.notes.append(progress.review_brief(doc, doc.milestone(ms.mid)))
-        out.user_message = f"tasktrail: {tid} done. All tasks of {ms.mid} are done; milestone review next."
+        out.user_message = f"tasktrail: {tid} done. {ms.mid} is finished; milestone review next."
     else:
         out.notes.append(_next_note(doc))
-        out.user_message = f"tasktrail: {tid} marked done ({today})."
+        out.user_message = f"tasktrail: {tid} done."
     out.doc, out.changed = doc, True
     return out
 
@@ -151,7 +154,7 @@ def do_not_yet(doc: tf.Document, tid: str, feedback: str, today: str) -> Outcome
         doc = tf.set_checked(doc, tid, False)
     doc = tf.set_status(doc, tid, "in progress")
     if feedback:
-        doc = tf.add_field(doc, tid, f"Feedback ({today})", feedback)
+        doc = tf.add_field(doc, tid, "Feedback", feedback)
     t = doc.task(tid)
     ms = t.milestone
     if ms is not None and ms.review:
@@ -159,6 +162,11 @@ def do_not_yet(doc: tf.Document, tid: str, feedback: str, today: str) -> Outcome
     msg = f"The user said 'not yet' for {t.label()}; tasktrail set it back to 'in progress'"
     msg += " (it had been ticked done; the tick is removed)." if reopened else "."
     out.notes.append(msg)
+    if reopened and t.plan is None:
+        out.notes.append(
+            f"Its earlier 'Done when' and plan are archived in .tasktrail/log.md under {tid}. "
+            "They go back under the task (or a new plan is written), and code waits for `ok plan` again."
+        )
     if feedback:
         out.notes.append(f"Their feedback, now recorded under {tid}: “{tf.clip(feedback, 400)}”.")
         out.notes.append(
@@ -215,8 +223,8 @@ def do_ok_plan(doc: tf.Document, tid: Optional[str]) -> Outcome:
 
 
 def _milestone_hint(doc: tf.Document, t: tf.Task) -> Optional[str]:
-    """A milestone named in a suggestion ('… for M2'), if it exists and isn't complete."""
-    texts = [t.body] + [" ".join([f.label, f.value] + f.items) for f in t.fields]
+    """A milestone named in a suggestion ('(M2)' or '… for M2'), if it exists and isn't complete."""
+    texts = [t.marker("for") or "", t.body] + [" ".join([f.label, f.value] + f.items) for f in t.fields]
     for text in texts:
         for n in re.findall(r"\bM(\d+)\b", text):
             m = doc.milestone("M" + n)
@@ -279,11 +287,13 @@ def do_approve_task(doc: tf.Document, tid: str, rest: str, today: str) -> Outcom
         out.block = f"tasktrail: there's no milestone {into} in TASKS.md."
         return out
     if ms.complete:
-        out.block = f"tasktrail: {into} is already complete. Pick another milestone: `approve {tid} in M#`."
+        out.block = f"tasktrail: {into} is already done. Pick another milestone: `approve {tid} in M#`."
         return out
 
     was_review = ms.review
     doc = tf.move_task(doc, tid, into, after)
+    doc = tf.drop_markers(doc, tid, ("for",))
+    doc = tf.drop_empty_section(doc, "suggested")
     if was_review:
         doc = tf.set_milestone_state(doc, into, "current")
     t = doc.task(tid)
@@ -296,9 +306,6 @@ def do_approve_task(doc: tf.Document, tid: str, rest: str, today: str) -> Outcom
         out.notes.append(f"{into} has an open task again, so its milestone review is paused and {into} is current.")
     elif ms is not doc.current_milestone:
         out.notes.append(f"{into} isn't the current milestone, so {tid} waits there until {into} comes up.")
-    missing = [x for x, ok in (("a who-tag", t.who), ("'Done when' conditions", t.done_when)) if not ok]
-    if missing:
-        out.notes.append(f"{tid} has no {' or '.join(missing)} yet; those get proposed when it starts.")
     out.user_message = f"tasktrail: {tid} approved into {into}."
     out.doc, out.changed = doc, True
     return out
@@ -323,6 +330,7 @@ def do_reject(doc: tf.Document, tid: str, reason: str) -> Outcome:
     label = t.label()
     doc = tf.set_high_water(doc)
     doc = tf.remove_task(doc, tid)
+    doc = tf.drop_empty_section(doc, "suggested")
     out.notes.append(f"The user rejected suggestion {label}; tasktrail removed it from TASKS.md. {tid} won't be reused.")
     if reason:
         out.notes.append(f"Their reason: “{tf.clip(reason, 300)}”.")
@@ -338,9 +346,9 @@ def do_approve_milestone(doc: tf.Document, mid: str, today: str) -> Outcome:
         out.block = f"tasktrail: there's no milestone {mid} in TASKS.md."
         return out
     if ms.complete:
-        out.block = f"tasktrail: {mid} is already complete."
+        out.block = f"tasktrail: {mid} is already done."
         return out
-    proposed = [t.id for t in ms.proposed_tasks if t.id]
+    proposed =[t.id for t in ms.proposed_tasks if t.id]
     unnumbered = [t for t in ms.proposed_tasks if not t.id]
     if unnumbered:
         out.block = f"tasktrail: some proposed tasks in {mid} have no ID yet. Give them T-numbers first (Claude can do that)."
@@ -362,9 +370,8 @@ def do_approve_milestone(doc: tf.Document, mid: str, today: str) -> Outcome:
 
     if cur is None or cur.mid == mid or cur.review or cur.all_done:
         if cur is not None and cur.mid != mid:
-            start, end = cur.start_date, cur.end_date or today
-            doc = tf.set_milestone_state(doc, cur.mid, "complete", end)
-            out.notes.append(f"{cur.label} is now marked complete ({progress.span(start, end)}).")
+            doc = tf.set_milestone_state(doc, cur.mid, "complete")
+            out.notes.append(f"{cur.label} is now marked done.")
         doc = tf.set_milestone_state(doc, mid, "current")
         out.notes.append(f"{doc.milestone(mid).label} is now the current milestone.")
         out.notes.append(_next_note(doc))
@@ -387,26 +394,25 @@ def do_done_milestone(doc: tf.Document, mid: str, today: str) -> Outcome:
         out.block = f"tasktrail: there's no milestone {mid} in TASKS.md."
         return out
     if ms.complete:
-        out.block = f"tasktrail: {mid} is already complete."
+        out.block = f"tasktrail: {mid} is already done."
         return out
-    open_ = doc.open_tasks(ms)
+    open_ =doc.open_tasks(ms)
     if open_:
         ids = ", ".join(t.id or "?" for t in open_)
         out.block = f"tasktrail: {mid} still has open tasks ({ids}). Confirm them with `done T#` first, or move them to another milestone."
         return out
     if not ms.real_tasks:
-        out.block = f"tasktrail: {mid} has no tasks, so there's nothing to complete. Remove the milestone from TASKS.md if it isn't needed."
+        out.block = f"tasktrail: {mid} has no tasks, so there's nothing to close. Remove the milestone from TASKS.md if it isn't needed."
         return out
-    start, end = ms.start_date, ms.end_date or today
-    doc = tf.set_milestone_state(doc, mid, "complete", end)
-    out.notes.append(f"The user closed {ms.label}: tasktrail marked it complete ({progress.span(start, end)}).")
+    doc = tf.set_milestone_state(doc, mid, "complete")
+    out.notes.append(f"The user closed {ms.label}: tasktrail marked it done.")
     if ms.proposed_tasks:
         out.notes.append(
             f"Its proposed tasks ({', '.join(t.id or '?' for t in ms.proposed_tasks)}) were never approved and stay as proposals."
         )
     nxt = doc.next_milestone()
     if nxt is None:
-        out.notes.append("That was the last milestone: every milestone in TASKS.md is complete.")
+        out.notes.append("That was the last milestone: every milestone is done.")
     elif nxt.proposed_tasks:
         out.notes.append(
             f"There's no current milestone now. Next is {nxt.label}: {len(nxt.proposed_tasks)} proposed tasks wait for `approve {nxt.mid}`."
@@ -418,7 +424,7 @@ def do_done_milestone(doc: tf.Document, mid: str, today: str) -> Outcome:
             f"There's no current milestone now. Next is {nxt.label}, not broken down yet: "
             f"`/tasktrail:breakdown {nxt.mid}` proposes tasks, then `approve {nxt.mid}` starts it."
         )
-    out.user_message = f"tasktrail: {mid} complete."
+    out.user_message = f"tasktrail: {mid} done."
     out.doc, out.changed = doc, True
     return out
 
@@ -468,6 +474,10 @@ def run(data: dict) -> Optional[Outcome]:
             out.doc = tf.set_high_water(out.doc)
         if settings.get(project, "progress_block"):
             out.doc = progress.with_progress_block(out.doc, today)
+        if out.archive:
+            # Into the log first: if saving TASKS.md failed, the details would otherwise be lost.
+            tid, title, milestone, details = out.archive
+            worklog.archive(project, tid, title, today, milestone, details)
         tf.save(path, out.doc)
         if out.command == "done" and out.task_id and settings.get(project, "commit_per_task"):
             t = out.doc.task(out.task_id)

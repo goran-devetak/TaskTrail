@@ -132,7 +132,7 @@ def _state(doc: tf.Document, m: tf.Section) -> Tuple[str, str]:
     n, done = len(m.real_tasks), m.done_count
     if m.complete:
         when = progress.span(m.start_date, m.complete_date)
-        return '<span class="icon-good" aria-hidden="true">✓</span> Complete' + (f" · {e(when)}" if when else ""), f"{done}/{n} tasks"
+        return '<span class="icon-good" aria-hidden="true">✓</span> Done' + (f" · {e(when)}" if when else ""), f"{done}/{n} tasks"
     if m is doc.current_milestone:
         if m.review or m.all_done:
             return "Current · milestone review", f"{done}/{n} tasks"
@@ -179,7 +179,7 @@ def _timeline(doc: tf.Document, project: str) -> List[str]:
             n = len(obj.real_tasks)
             when = progress.span(obj.start_date, obj.complete_date)
             body = (
-                f'<div class="tmain milestone"><div class="kind">Milestone complete</div>'
+                f'<div class="tmain milestone"><div class="kind">Milestone done</div>'
                 f'<div class="title"><span class="icon-good" aria-hidden="true">✓</span> {e(obj.label)}</div>'
                 f'<div class="muted">{n} task{"s" if n != 1 else ""} · {e(when)}</div></div>'
             )
@@ -193,7 +193,7 @@ def _timeline(doc: tf.Document, project: str) -> List[str]:
                     f'<details><summary>{len(files)} file{"s" if len(files) != 1 else ""} changed</summary>'
                     f'<ul class="plain">{listed}</ul></details>'
                 )
-            rounds = len(obj.feedback)
+            rounds = obj.rounds
             fb = f" · {rounds} “not yet” round{'s' if rounds != 1 else ''}" if rounds else ""
             body = (
                 f'<div class="tmain"><div class="kind">Task done</div><div class="title">{e(obj.label())}</div>'
@@ -214,7 +214,7 @@ def render(doc: tf.Document, project: str, stamp: str) -> str:
 
     tiles = [
         (
-            "Milestones complete",
+            "Milestones done",
             f"{complete} of {len(ms_all)}",
             f"now on {cur_ms.label}" if cur_ms else progress.next_milestone_phrase(doc).replace("`", ""),
         ),

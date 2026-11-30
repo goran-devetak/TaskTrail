@@ -1,6 +1,6 @@
 import unittest
 
-from helpers import ProjectCase, fixture
+from helpers import M3_GOAL, T6_LINE, T7_LINE, ProjectCase, fixture
 
 import guard_done as g  # noqa: E402 (helpers sets the path)
 
@@ -44,6 +44,7 @@ class FileEdits(ProjectCase):
 
     def test_milestone_complete(self):
         self.assertTrue(denied(self.edit("## M2 Recipes (current)", "## M2 Recipes (complete 2026-11-30)")))
+        self.assertTrue(denied(self.edit("## M2 Recipes (current)", "## M2 Recipes (done)")))
 
     def test_milestone_review(self):
         self.assertTrue(denied(self.edit("## M2 Recipes (current)", "## M2 Recipes (review)")))
@@ -54,13 +55,14 @@ class FileEdits(ProjectCase):
 
     def test_suggestion_into_milestone(self):
         text = self.read()
-        moved = text.replace("- [ ] T7 Handle very long ingredient lists (found while working on T4)\n", "")
-        moved = moved.replace("  - Depends on: T4, T5\n", "  - Depends on: T4, T5\n- [ ] T7 Handle very long ingredient lists\n")
+        moved = text.replace(T7_LINE + "\n", "")
+        moved = moved.replace(T6_LINE, T6_LINE + "- [ ] T7 Handle very long ingredient lists\n")
+        self.assertNotEqual(moved, text)
         self.assertTrue(denied(self.write_tool(moved)))
 
     def test_remove_proposed(self):
-        self.write(fixture().replace("(not broken down yet)\n", "- [ ] T8 Sign-up form [claude] (proposed)\n", 1))
-        self.assertTrue(denied(self.edit("T8 Sign-up form [claude] (proposed)", "T8 Sign-up form [claude]")))
+        self.write(fixture().replace(M3_GOAL, M3_GOAL + "- [ ] T8 Sign-up form (proposed)\n", 1))
+        self.assertTrue(denied(self.edit("T8 Sign-up form (proposed)", "T8 Sign-up form")))
 
     def test_approve_plan(self):
         self.write(fixture().replace("Plan (approved):", "Plan:"))
@@ -105,23 +107,20 @@ class FileEdits(ProjectCase):
         self.assertIsNone(self.edit("Status: in progress", "Status: ready for review"))
 
     def test_write_plan(self):
-        out = self.edit("  - Depends on: T4, T5\n", "  - Depends on: T4, T5\n  - Status: in progress\n  - Plan:\n    1. x\n")
+        out = self.edit(T6_LINE, T6_LINE + "  - Status: in progress\n  - Plan:\n    1. x\n")
         self.assertIsNone(out)
 
     def test_add_suggestion_and_later(self):
         out = self.edit("## Later\n", "## Later\n- dark mode later\n")
         self.assertIsNone(out)
-        out = self.edit(
-            "- [ ] T7 Handle very long ingredient lists (found while working on T4)",
-            "- [ ] T7 Handle very long ingredient lists (found while working on T4)\n- [ ] T8 Fix X (found in T4; for M2)",
-        )
+        out = self.edit(T7_LINE, T7_LINE + "\n- [ ] T8 Fix X (M2)")
         self.assertIsNone(out)
 
     def test_record_decision(self):
-        self.assertIsNone(self.edit("- D2 Hosting", "- D3 Images: Cloudinary (2026-11-30; free tier)\n- D2 Hosting"))
+        self.assertIsNone(self.edit("- D2 Hosting", "- D3 Images: Cloudinary\n- D2 Hosting"))
 
     def test_add_task_to_milestone(self):
-        self.assertIsNone(self.edit("  - Depends on: T4, T5\n", "  - Depends on: T4, T5\n- [ ] T8 Settings page [claude]\n"))
+        self.assertIsNone(self.edit(T6_LINE, T6_LINE + "- [ ] T8 Settings page\n"))
 
     def test_create_file_with_current_milestone(self):
         import os

@@ -26,23 +26,30 @@ class ParseExample(unittest.TestCase):
         self.assertEqual([m.mid for m in ms], ["M1", "M2", "M3", "M4"])
         self.assertEqual(ms[0].name, "Setup")
         self.assertTrue(ms[0].complete)
+        self.assertIsNone(ms[0].complete_date)  # no dates in the file; they come from the log
+        self.assertIs(self.doc.current_milestone, ms[1])
+        self.assertEqual(ms[2].real_tasks, [])
+        self.assertIn("sign up", ms[2].goal)
+
+    def test_legacy_dates_and_notes(self):
+        ms = tf.parse(fixture("legacy.md")).milestones
         self.assertEqual(ms[0].complete_date, "2026-11-27")
         self.assertEqual(ms[0].start_date, "2026-11-26")
-        self.assertIs(self.doc.current_milestone, ms[1])
         self.assertTrue(ms[2].not_broken_down)
-        self.assertIn("sign up", ms[2].goal)
 
     def test_tasks(self):
         d = self.doc
         t4 = d.task("T4")
         self.assertEqual(t4.title, "Post a recipe form")
-        self.assertEqual(t4.who, "claude")
+        self.assertIsNone(t4.who)  # no tag: Claude's task
+        self.assertEqual(t4.label(), "T4 Post a recipe form")
         self.assertEqual(t4.status, "in progress")
         self.assertTrue(t4.plan_approved)
         self.assertEqual(len(t4.done_when), 2)
         self.assertEqual(d.task("T6").depends, ["T4", "T5"])
+        self.assertEqual(d.task("T6").title, "Upload a photo with a recipe")
         self.assertTrue(d.task("T1").is_done)
-        self.assertEqual(d.task("T1").confirmed_date, "2026-11-26")
+        self.assertEqual(d.task("T5").label(), "T5 Create image hosting account [you]")
         self.assertIs(d.current_task, t4)
         self.assertTrue(d.task("T7").is_suggestion)
         self.assertEqual([t.id for t in d.suggestions], ["T7"])
@@ -114,7 +121,8 @@ class Tolerance(unittest.TestCase):
         d = tf.parse(text)
         self.assertEqual(d.to_text(), text)
         d2 = tf.set_checked(d, "T1", True, "2026-01-01")
-        self.assertEqual(d2.to_text(), "﻿# A\r\n## M1 X (current)\r\n- [x] T1 a [claude] (confirmed 2026-01-01)\r\n")
+        self.assertEqual(d2.to_text(), "﻿# A\r\n## M1 X (current)\r\n- [x] T1 a [claude]\r\n")
+        self.assertEqual(d2.task("T1").confirmed_date, "2026-01-01")
 
     def test_high_water_mark(self):
         d = tf.parse(fixture() + "\n<!-- tasktrail: last-ids T12 M4 D2 -->\n")
@@ -170,19 +178,66 @@ class Writers(unittest.TestCase):
         t4 = d.task("T4")
         self.assertTrue(t4.is_done)
         self.assertIsNone(t4.field("status"))
-        self.assertIn("- [x] T4 Post a recipe form [claude] (confirmed 2026-11-30)", d.to_text())
-        self.assertTrue(t4.plan_approved)  # details kept
+        self.assertIn("- [x] T4 Post a recipe form\n", d.to_text())
+        self.assertEqual(t4.confirmed_date, "2026-11-30")
+        self.assertTrue(t4.plan_approved)  # set_checked alone keeps the details
+
+    def test_collapse_and_details(self):
+        details = tf.task_details(self.doc, "T4")
+        self.assertEqual(details[0], "  - Status: in progress")
+        self.assertEqual(details[-1], "    3. Validation")
+        d = tf.collapse_task(self.doc, "T4")
+        self.assertEqual(d.task("T4").fields, [])
+        self.assertIn("- [ ] T4 Post a recipe form\n- [ ] T5 Create", d.to_text())
+
+    def test_tick_drops_after_and_milestone_markers(self):
+        d = tf.set_checked(self.doc, "T6", True, "2026-11-30")
+        self.assertIn("- [x] T6 Upload a photo with a recipe\n", d.to_text())
+        d = tf.set_checked(d, "T6", False)
+        self.assertIsNone(d.task("T6").confirmed_date)
+
+    def test_inline_markers(self):
+        d = tf.parse("# A\n## M1 X (current)\n- [ ] T3 c (after T1 and t2) (proposed)\n## Suggested\n- [ ] T4 d (for M1)\n")
+        t3, t4 = d.task("T3"), d.task("T4")
+        self.assertEqual((t3.title, t3.depends, t3.proposed), ("c", ["T1", "T2"], True))
+        self.assertEqual((t4.title, t4.marker("for")), ("d", "M1"))
+        d = tf.drop_markers(d, "T4", ("for",))
+        self.assertIn("- [ ] T4 d\n", d.to_text())
+        d = tf.set_proposed(d, "T3", False)
+        self.assertIn("- [ ] T3 c (after T1, T2)\n", d.to_text())
+
+    def test_goal_under_title_and_milestone_goal_line(self):
+        d = tf.parse(fixture())
+        self.assertTrue(d.goal.startswith("A web app where people share and search recipes."))
+        self.assertEqual(d.milestone("M3").goal, "People can sign up and only edit their own recipes.")
+        legacy = tf.parse(fixture("legacy.md"))
+        self.assertTrue(legacy.goal.startswith("A web app"))
+        self.assertEqual(legacy.milestone("M3").goal, "people can sign up and only edit their own recipes.")
+
+    def test_progress_block_is_not_plan_content(self):
+        import progress
+
+        d = progress.with_progress_block(self.doc, "2026-11-30")
+        text = d.to_text()
+        self.assertTrue(text.startswith("# Recipe-sharing app\n\n<!-- tasktrail:progress -->\n```text\n"))
+        self.assertEqual(tf.parse(text).goal, self.doc.goal)
+        self.assertEqual(len(tf.parse(text).tasks), len(self.doc.tasks))
+
+    def test_drop_empty_section(self):
+        d = tf.remove_task(self.doc, "T7")
+        d = tf.drop_empty_section(d, "suggested")
+        self.assertNotIn("## Suggested", d.to_text())
+        self.assertIn("- Dark mode\n", d.to_text())
+        self.assertIs(tf.drop_empty_section(self.doc, "suggested"), self.doc)  # not empty: unchanged
 
     def test_status_insert_and_feedback(self):
         d = tf.set_status(self.doc, "T6", "in progress")
-        d = tf.add_field(d, "T6", "Feedback (2026-11-30)", "needs a size limit")
+        d = tf.add_field(d, "T6", "Feedback", "needs a size limit")
         t6 = d.task("T6")
         self.assertEqual(t6.status, "in progress")
         self.assertEqual(t6.depends, ["T4", "T5"])
         self.assertEqual(t6.feedback[0].value, "needs a size limit")
-        self.assertEqual(
-            self.changed_lines(d), ["  - Status: in progress", "  - Feedback (2026-11-30): needs a size limit"]
-        )
+        self.assertEqual(self.changed_lines(d), ["  - Status: in progress", "  - Feedback: needs a size limit"])
 
     def test_approve_plan(self):
         text = fixture().replace("  - Plan (approved):", "  - Plan:")
@@ -198,7 +253,8 @@ class Writers(unittest.TestCase):
         self.assertTrue(d.milestone("M2").review)
         self.assertIs(d.current_milestone, d.milestone("M2"))
         d = tf.set_milestone_state(d, "M2", "complete", "2026-12-01")
-        self.assertIn("## M2 Recipes (complete 2026-12-01)", d.to_text())
+        self.assertIn("## M2 Recipes (done)\n", d.to_text())
+        self.assertTrue(d.milestone("M2").complete)
 
 
 if __name__ == "__main__":

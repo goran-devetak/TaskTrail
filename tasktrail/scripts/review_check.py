@@ -20,7 +20,9 @@ import settings  # noqa: E402
 import tasks_file as tf  # noqa: E402
 import worklog  # noqa: E402
 
-_CHANGED = re.compile(r"what changed|what i changed|changes made|files changed|what was changed", re.I)
+_CHANGED = re.compile(
+    r"what changed|what i changed|changes made|files changed|what was changed|^[\s#*_>-]*changed\b", re.I | re.M
+)
 _TESTING = re.compile(r"how to test|to test it|testing steps|test it yourself|how you can test", re.I)
 
 
@@ -30,18 +32,17 @@ def has_summary(text: str) -> bool:
 
 def reminder(project: str, t: tf.Task) -> str:
     files = worklog.files_for(project, t.id)
-    listed = f" The work log has these files for {t.id}: {', '.join(files[:15])}." if files else ""
+    listed = f" The log has these files for {t.id}: {', '.join(files[:15])}." if files else ""
     drift = worklog.drift_for(project, t.id)
     if drift:
-        listed += f" These were outside its Files list, so each needs a reason: {', '.join(drift[:10])}."
+        listed += f" Outside its Files list (give a reason for each): {', '.join(drift[:10])}."
     quiz = ""
     if settings.get(project, "understanding_check"):
         quiz = " End with one or two short questions that check the user understands the change."
     return (
-        f"tasktrail: {t.label()} is now 'ready for review', but this reply has no review summary. "
-        "Give it now, briefly: **What changed** (each file with a one-line reason), **How to test it** "
-        "(numbered steps the user can follow), and **Uncertain or left out**." + listed + quiz +
-        f" Finish with: type `done {t.id}` if it looks good, or `not yet {t.id}: <what's missing>`."
+        f"tasktrail: {t.id} is 'ready for review' but this reply has no review summary. Give it now, short: "
+        "**Changed** (each file, one line why) and **How to test** (numbered steps); **Unsure** only if something "
+        f"is.{listed}{quiz} End with: `done {t.id}` or `not yet {t.id}: …`."
     )
 
 

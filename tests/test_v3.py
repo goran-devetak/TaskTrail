@@ -114,7 +114,7 @@ class Drift(V3Case):
             "review_check.py",
             {"session_id": self.session, "stop_hook_active": False, "last_assistant_message": "ready"},
         )[0]
-        self.assertIn("outside its Files list, so each needs a reason: src/lib/slug.js", out["reason"])
+        self.assertIn("Outside its Files list (give a reason for each): src/lib/slug.js", out["reason"])
 
 
 class CommitPerTask(V3Case):
@@ -201,6 +201,7 @@ class Board(V3Case):
             return f.read()
 
     def test_page_and_gitignore(self):
+        self.write(fixture("legacy.md"))  # it has dates for the earlier tasks
         self.post("src/a.js", created=True)
         self.prompt("done T4")
         out = self.run_board()
@@ -208,10 +209,10 @@ class Board(V3Case):
         page = self.html()
         for needle in (
             "<title>Recipe-sharing app · tasktrail board</title>",
-            "M1 Setup", "Complete · Nov 26 → Nov 27", "M2 Recipes", "Not broken down yet",
+            "M1 Setup", "Done · Nov 26 → Nov 27", "M2 Recipes", "Not broken down yet",
             'aria-label="M2 Recipes: 2 of 4 tasks done"', "width:50.0%",
-            "Milestone complete", "T4 Post a recipe form [claude]", "1 file changed", "<code>src/a.js</code>",
-            "D1 Stack: Next.js + PostgreSQL", "Table view",
+            "Milestone done", "<div class=\"tdate\">Nov 30</div>", "T4 Post a recipe form<",
+            "1 file changed", "<code>src/a.js</code>", "D1 Stack: Next.js + PostgreSQL", "Table view",
         ):
             self.assertIn(needle, page)
         with open(os.path.join(self.dir, ".tasktrail", ".gitignore")) as f:

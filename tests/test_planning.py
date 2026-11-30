@@ -1,18 +1,13 @@
 import os
 import unittest
 
-from helpers import TODAY, ProjectCase, fixture, tf
+from helpers import M3_GOAL, T6_LINE, T7_LINE, TODAY, ProjectCase, fixture, tf
 
 import progress  # noqa: E402
 
-PROPOSED_M3 = """Goal: people can sign up and only edit their own recipes.
-- [ ] T8 Sign-up form [claude] (proposed)
-  - Done when:
-    - A visitor can create an account
-- [ ] T9 Email provider account [you] (proposed)
-  - Steps for you:
-    1. Put the key in `.env` as `EMAIL_API_KEY`
-(not broken down yet)"""
+PROPOSED_M3 = M3_GOAL + """- [ ] T8 Sign-up form (proposed)
+- [ ] T9 Email provider account [you] (after T8) (proposed)
+"""
 
 
 def ctx(out):
@@ -30,10 +25,9 @@ class Base(ProjectCase):
             self.prompt(f"done {t}")
 
     def propose_m3(self):
-        text = self.read().replace(
-            "Goal: people can sign up and only edit their own recipes.\n(not broken down yet)", PROPOSED_M3
-        )
-        self.write(text)
+        text = self.read()
+        self.assertIn(M3_GOAL, text)
+        self.write(text.replace(M3_GOAL, PROPOSED_M3))
 
 
 class ApproveSuggestion(Base):
@@ -45,6 +39,9 @@ class ApproveSuggestion(Base):
         self.assertTrue(t7.is_real)
         self.assertEqual([t.id for t in d.milestone("M2").tasks], ["T3", "T4", "T5", "T6", "T7"])
         self.assertEqual(d.suggestions, [])
+        text = self.read()
+        self.assertIn(T6_LINE + "- [ ] T7 Handle very long ingredient lists\n", text)  # '(M2)' dropped
+        self.assertNotIn("## Suggested", text)  # no empty section left behind
         self.assertIn("It's a real task now", ctx(out))
         self.assertEqual(out["systemMessage"], "tasktrail: T7 approved into M2.")
 
@@ -52,8 +49,8 @@ class ApproveSuggestion(Base):
         self.prompt("approve T7 after T5")
         d = self.doc()
         self.assertEqual([t.id for t in d.milestone("M2").tasks], ["T3", "T4", "T5", "T7", "T6"])
-        self.assertEqual(d.task("T6").depends, ["T4", "T5"])  # T6 kept its details
-        self.assertEqual(d.task("T5").fields[0].key, "steps for you")
+        self.assertEqual(d.task("T6").depends, ["T4", "T5"])
+        self.assertIn(T6_LINE, self.read())
 
     def test_in_other_milestone(self):
         out = self.prompt("approve T7 in M3")
@@ -63,12 +60,14 @@ class ApproveSuggestion(Base):
         self.assertIn("M3 User accounts  not started (1 task so far)", progress.overview(d))
 
     def test_milestone_hint_in_suggestion(self):
-        self.write(fixture().replace("(found while working on T4)", "(found while working on T4; for M3)"))
+        self.write(fixture().replace(T7_LINE, T7_LINE.replace("(M2)", "(M3)")))
         self.prompt("approve T7")
         self.assertEqual(self.doc().task("T7").section.mid, "M3")
+        self.assertIn(M3_GOAL + "- [ ] T7 Handle very long ingredient lists\n", self.read())
 
     def test_explicit_placement_beats_hint(self):
-        self.write(fixture().replace("(found while working on T4)", "(found while working on T4; for M3)"))
+        # The older wording of a hint still works.
+        self.write(fixture().replace(T7_LINE, "- [ ] T7 Handle very long ingredient lists (found while working on T4; for M3)"))
         self.prompt("approve T7 in M2")
         self.assertEqual(self.doc().task("T7").section.mid, "M2")
 
@@ -86,7 +85,7 @@ class ApproveSuggestion(Base):
             "approve T4": "T4 is already a task in M2",
             "approve T7 after T5 in M3": "T5 is in M2, not M3",
             "approve T7 in M9": "there's no milestone M9",
-            "approve T7 in M1": "M1 is already complete",
+            "approve T7 in M1": "M1 is already done",
             "approve T7 after T42": "'T42' isn't a task in a milestone",
         }
         for text, msg in cases.items():
@@ -107,14 +106,15 @@ class RejectSuggestion(Base):
         out = self.prompt("reject T7: not worth it")
         d = self.doc()
         self.assertIsNone(d.task("T7"))
-        self.assertIn("<!-- tasktrail: last-ids T7 M4 D2 (IDs are never reused) -->", self.read())
+        self.assertIn("<!-- tasktrail: last-ids T7 M4 D2 -->", self.read())
+        self.assertNotIn("## Suggested", self.read())
         self.assertEqual(d.next_ids()["T"], "T8")
         self.assertIn("not worth it", ctx(out))
         self.assertIn("Next free IDs: T8", ctx(out))
 
     def test_high_water_follows_later_changes(self):
         self.prompt("reject T7")
-        text = self.read().replace("  - Depends on: T4, T5\n", "  - Depends on: T4, T5\n- [ ] T12 New [claude]\n")
+        text = self.read().replace(T6_LINE, T6_LINE + "- [ ] T12 New\n")
         self.write(text)
         self.prompt("done T4")
         self.assertIn("last-ids T12 M4 D2", self.read())
@@ -131,20 +131,26 @@ class ApproveMilestone(Base):
         out = self.prompt("approve M3")
         d = self.doc()
         text = self.read()
-        self.assertIn(f"## M2 Recipes (complete {TODAY})", text)
-        self.assertIn("## M3 User accounts (current)", text)
+        self.assertIn("## M2 Recipes (done)\n", text)
+        self.assertIn(
+            "## M3 User accounts (current)\n" + M3_GOAL
+            + "- [ ] T8 Sign-up form\n- [ ] T9 Email provider account [you] (after T8)\n",
+            text,
+        )
         self.assertNotIn("(proposed)", text)
+        self.assertNotIn(TODAY, text)
         m3 = d.milestone("M3")
-        self.assertFalse(m3.not_broken_down)
+        self.assertEqual(m3.goal, M3_GOAL.strip())
         self.assertEqual([t.id for t in m3.real_tasks], ["T8", "T9"])
         self.assertIs(d.current_milestone, m3)
+        self.assertEqual(d.milestone("M2").complete_date, TODAY)  # from the log
         c = ctx(out)
-        self.assertIn("M2 Recipes is now marked complete (Nov 28 → Nov 30)", c)
+        self.assertIn("M2 Recipes is now marked done.", c)
         self.assertIn("M3 User accounts is now the current milestone", c)
         self.assertIn("The next task is T8 Sign-up form", c)
         ov = progress.overview(d)
         self.assertIn("Recipe-sharing app: milestone 3 of 4", ov)
-        self.assertIn("M2 Recipes        ██████████  complete (Nov 28 → Nov 30)", ov)
+        self.assertIn("M2 Recipes        ██████████  done", ov)
 
     def test_early_approval_keeps_current_milestone(self):
         self.propose_m3()
@@ -165,9 +171,10 @@ class ApproveMilestone(Base):
         out = self.prompt("approve M2")
         self.assertIn("already the current milestone", out["reason"])
         out = self.prompt("approve M1")
-        self.assertIn("already complete", out["reason"])
+        self.assertIn("already done", out["reason"])
 
     def test_not_broken_down_hint_is_kept(self):
+        self.write(fixture("legacy.md"))  # the older format, with "(not broken down yet)" notes
         self.finish_m2()
         self.prompt("done M2")
         text = self.read().replace(
@@ -211,7 +218,7 @@ class DoneMilestone(Base):
         self.assertIsNone(d.current_milestone)
         self.assertIn("Next is M3 User accounts, not broken down yet", ctx(out))
         ov = progress.overview(d)
-        self.assertIn("Recipe-sharing app: 2 of 4 milestones complete", ov)
+        self.assertIn("Recipe-sharing app: 2 of 4 milestones done", ov)
         self.assertIn("Next:            break down M3 User accounts (/tasktrail:breakdown M3)", ov)
         self.assertIn("Milestone: none current", ctx(self.prompt("hello")))
 
@@ -222,8 +229,8 @@ class DoneMilestone(Base):
         self.write(text[:cut] + text[end:])
         self.finish_m2()
         out = self.prompt("done M2")
-        self.assertIn("every milestone in TASKS.md is complete", ctx(out))
-        self.assertIn("all 2 milestones complete", progress.overview(self.doc()))
+        self.assertIn("every milestone is done", ctx(out))
+        self.assertIn("all 2 milestones done", progress.overview(self.doc()))
 
 
 class MilestoneReview(Base):
@@ -235,25 +242,27 @@ class MilestoneReview(Base):
         c = ctx(out)
         for needle in (
             "tasktrail marked M2 as (review)",
-            "Milestone review data for M2 Recipes (started Nov 28, finished Nov 30)",
-            "T4 Post a recipe form [claude] (Nov 30, 1 'not yet' round)",
-            "- Remaining milestones: M3 User accounts (not broken down yet; goal: people can sign up",
-            "4. Next breakdown: propose tasks for M3 User accounts",
-            "`approve M3` makes them real, marks M3 current and M2 complete",
-            "`done M2`",
+            "Milestone review data for M2 Recipes (Nov 30)",
+            "T4 Post a recipe form (1 'not yet' round)",
+            "- Remaining milestones: M3 User accounts: People can sign up",
+            "Propose 3–8 one-line tasks for M3 User accounts",
+            "`approve M3` makes them real and starts it",
+            "`done M2` closes the review",
             "Progress overview:",
             "M2 Recipes        ██████████  4/4 tasks, milestone review",
-            "- Suggestions still waiting: T7",
+            "- Suggestions waiting: T7",
         ):
             self.assertIn(needle, c)
-        self.assertLess(len(c), 9500)
+        self.assertLess(len(c), 4000)
         self.assertIn("M2 is in its milestone review", ctx(self.prompt("ok, go on")))
 
     def test_review_brief_when_next_is_proposed(self):
         self.propose_m3()
         self.finish_m2()
-        brief = progress.review_brief(self.doc(), self.doc().milestone("M2"))
-        self.assertIn("already has proposed tasks (T8, T9)", brief)
+        d = self.doc()
+        brief = progress.review_brief(d, d.milestone("M2"))
+        self.assertIn("M3 User accounts already has proposed tasks; show them.", brief)
+        self.assertNotIn("Remaining milestones: M2", brief)
 
 
 class Reports(ProjectCase):
@@ -298,8 +307,8 @@ class Reports(ProjectCase):
         self.write(fixture())
         r = self.run_cli("breakdown")
         self.assertIn("Default milestone to break down (no ID given): M3 User accounts", r)
-        self.assertIn("- M4 Online: not broken down yet. Goal: the app runs on a public URL.", r)
-        self.assertIn("will include server setup", r)
+        self.assertIn("- M4 Online: not broken down yet. Goal: The app runs on a public URL.", r)
+        self.assertNotIn("Notes:", r)  # the goal line isn't repeated as a note
         self.assertIn("Next free task ID: T8", r)
         self.assertIn("D1 Stack: Next.js + PostgreSQL", r)
 
@@ -312,19 +321,15 @@ class GuardWithProposals(Base):
         )[0]
 
     def test_claude_may_write_proposals(self):
-        self.assertIsNone(
-            self.edit(
-                "Goal: people can sign up and only edit their own recipes.\n(not broken down yet)", PROPOSED_M3
-            )
-        )
+        self.assertIsNone(self.edit(M3_GOAL, PROPOSED_M3))
 
     def test_claude_may_not_approve_them(self):
         self.propose_m3()
-        out = self.edit("T8 Sign-up form [claude] (proposed)", "T8 Sign-up form [claude]")
+        out = self.edit("T8 Sign-up form (proposed)", "T8 Sign-up form")
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_claude_may_add_milestone_but_not_make_it_current(self):
-        self.assertIsNone(self.edit("## Suggested", "## M5 Polish\nGoal: nicer UI\n(not broken down yet)\n\n## Suggested"))
+        self.assertIsNone(self.edit("## Suggested", "## M5 Polish\nA nicer UI.\n\n## Suggested"))
         out = self.edit("## Suggested", "## M5 Polish (current)\n\n## Suggested")
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
 
@@ -336,25 +341,35 @@ class Lifecycle(Base):
 
     def test_idea_to_second_milestone(self):
         self.write(
-            "# Recipes\n\n## Goal\nShare recipes.\n\n## Rules\n\n## Decisions\n"
-            "- D1 Stack: Next.js + PostgreSQL (2026-11-26; I know JavaScript)\n\n"
-            "## M1 Setup (current)\n- [ ] T1 Create GitHub repo [you]\n- [ ] T2 Project skeleton [claude]\n"
-            "  - Depends on: T1\n\n## M2 Recipes\nGoal: users can post recipes.\n(not broken down yet)\n\n"
-            "## Suggested (waiting for your OK)\n\n## Later\n"
+            "# Recipes\n\nShare recipes.\n\n## Decisions\n- D1 Stack: Next.js + PostgreSQL\n\n"
+            "## M1 Setup (current)\n- [ ] T1 Create GitHub repo [you]\n- [ ] T2 Project skeleton (after T1)\n\n"
+            "## M2 Recipes\nUsers can post recipes.\n"
         )
+        self.assertEqual(self.doc().goal, "Share recipes.")
         self.prompt("done T1")
-        self.write(self.read().replace("- [ ] T2 Project skeleton [claude]", "- [ ] T2 Project skeleton [claude]\n  - Status: in progress\n  - Plan:\n    1. scaffold"))
+        self.write(self.read().replace(
+            "- [ ] T2 Project skeleton (after T1)",
+            "- [ ] T2 Project skeleton (after T1)\n  - Status: in progress\n  - Done when:\n    - It starts\n"
+            "  - Plan:\n    1. scaffold",
+        ))
         self.prompt("ok plan")
         self.assertTrue(self.doc().task("T2").plan_approved)
         out = self.prompt("done T2")
-        self.assertIn("propose tasks for M2 Recipes", ctx(out))
-        self.write(self.read().replace("Goal: users can post recipes.\n", "Goal: users can post recipes.\n- [ ] T3 Recipe model [claude] (proposed)\n"))
+        self.assertIn("Propose 3–8 one-line tasks for M2 Recipes", ctx(out))
+        self.write(self.read().replace("Users can post recipes.\n", "Users can post recipes.\n- [ ] T3 Recipe model (proposed)\n"))
         self.prompt("approve M2")
         d = self.doc()
         self.assertTrue(d.milestone("M1").complete)
         self.assertIs(d.current_milestone, d.milestone("M2"))
         self.assertEqual(d.next_task()[0].id, "T3")
         self.assertEqual(d.warnings, [])
+        # The whole file stays this small.
+        self.assertEqual(
+            self.read(),
+            "# Recipes\n\nShare recipes.\n\n## Decisions\n- D1 Stack: Next.js + PostgreSQL\n\n"
+            "## M1 Setup (done)\n- [x] T1 Create GitHub repo [you]\n- [x] T2 Project skeleton\n\n"
+            "## M2 Recipes (current)\nUsers can post recipes.\n- [ ] T3 Recipe model\n",
+        )
 
 
 if __name__ == "__main__":

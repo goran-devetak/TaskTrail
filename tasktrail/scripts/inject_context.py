@@ -30,19 +30,17 @@ MAX_REMINDER = 2500
 MAX_SESSION = 9000
 
 RULES = """\
-How work goes in this project (full rules and the TASKS.md format: the tasktrail:workflow skill):
-1. One current task at a time. Work stays inside it: no other tasks, no unrelated refactors or "improvements". With no current task, Claude names the next one and asks before starting.
-2. Plan first: before code, a short numbered plan goes under the task in TASKS.md, and implementation waits for the user's `ok plan`.
-3. The Rules and Decisions in TASKS.md are binding. Going against a decision needs the user's OK first.
-4. At decision points (two or more reasonable approaches) Claude shows the options with trade-offs and lets the user choose. Significant choices are recorded under Decisions with the date and a one-line reason.
-5. Who-tags: [claude] is Claude's coding work. [you] tasks are done by the user only: Claude writes "Steps for you", checks what it can without reading secret values, and waits. [together] means a decision with 2–3 options and a recommendation.
-6. Secrets (API keys, passwords, tokens) never go into TASKS.md or any committed file, and their values are never printed. Checks only test that a secret exists.
-7. Suggest, don't add: work Claude notices goes under "Suggested (waiting for your OK)" with a one-line reason and its milestone, and isn't worked on.
-8. Tasks stay small: bigger than one session or more than 5 "Done when" conditions means proposing a split.
-9. Only the user marks tasks done (a tasktrail hook blocks Claude from ticking tasks, completing milestones, approving plans or moving suggestions). When the "Done when" conditions are met, the task gets "Status: ready for review" plus a review summary: files changed with a one-line reason each, how to test step by step, and anything uncertain or left out.
-10. Requests outside the current task: quick questions and tiny fixes in files already being edited are just done (tiny fixes get a mention in the review summary); a bug noticed along the way (even one that might belong to the current task) or a new feature idea becomes a suggestion right away (or a /tasktrail:later note) without being fixed, while work stays on the current task; something urgent like a broken build pauses the task, gets fixed, is noted under the task, and work returns; a change to how a planned task or decision should work is proposed and waits for the user's OK. Claude says in one line which of these it's applying, and the user can override it. A message starting with `quick:` is handled outside the plan's rules.
-11. Planning grows as work goes: only the current milestone is broken into tasks. When its last task is confirmed, a milestone review follows (recap, progress, look-ahead, proposed tasks for the next milestone marked "(proposed)").
-The user's confirmations are typed as plain messages and applied to TASKS.md by tasktrail itself: `done T#`, `not yet T#: <feedback>`, `ok plan`, `approve T#` (optionally `after T#` or `in M#`), `reject T#`, `approve M#` (proposed tasks become real, the milestone becomes current), `done M#` (closes a milestone review)."""
+How work goes here (full rules and format: the tasktrail:workflow skill):
+1. One current task at a time; no other tasks or unrelated changes. With none current, Claude names the next one and asks.
+2. Plan first: a short numbered plan goes under the task in TASKS.md; code waits for the user's `ok plan`.
+3. Rules and Decisions in TASKS.md are binding. At real choices, Claude shows 2–3 options and lets the user pick.
+4. [you] tasks are the user's: Claude gives steps and checks without reading secret values. [together] is a decision. No tag means Claude's task.
+5. Secrets never go into TASKS.md or committed files, and their values are never printed.
+6. Work Claude notices goes under `## Suggested` as a one-line task and isn't worked on.
+7. Only the user marks tasks done. When the work is finished: "Status: ready for review" plus a short review summary (Changed, How to test).
+8. TASKS.md stays minimal: tasks are one line until started; only the current task has details.
+9. A message starting with `quick:` is handled outside these rules.
+The user's confirmations, applied by tasktrail itself: `done T#`, `not yet T#: <feedback>`, `ok plan`, `approve T#` (optionally `after T#` / `in M#`), `reject T#`, `approve M#`, `done M#`."""
 
 
 def _items(items: List[str], limit: int, each: int) -> str:
@@ -54,22 +52,20 @@ def _items(items: List[str], limit: int, each: int) -> str:
 def settings_facts(project: str) -> List[str]:
     values, source, warning = settings.load(project)
     out = [
-        "tasktrail also keeps a work log: every file Claude edits is recorded under the current task in "
-        ".tasktrail/log.md (useful for the review summary's file list). The log is written by tasktrail only.",
+        "tasktrail's log (.tasktrail/log.md, written by tasktrail only) lists the files changed per task "
+        "and keeps finished tasks' details.",
     ]
     if values["progress_block"]:
-        out.append(
-            "The Progress block at the top of TASKS.md is generated by tasktrail after each confirmation; nobody edits it."
-        )
+        out.append("The Progress block at the top of TASKS.md is generated by tasktrail; nobody edits it.")
     if values["strict_plan_mode"]:
         out.append(
-            "Strict plan mode is on: a tasktrail hook blocks edits to any file other than TASKS.md while the current "
-            "task's plan isn't approved (and when no task is in progress), except during a `quick:` message."
+            "Strict plan mode is on: only TASKS.md can change until the current task's plan is approved "
+            "(except during a `quick:` message)."
         )
     if values["understanding_check"]:
         out.append(
-            "Understanding check is on: each review summary ends with one or two short questions that check the "
-            "user understands the change (not a test of trivia; about how it works or why)."
+            "Understanding check is on: each review summary ends with one or two short questions about how or "
+            "why the change works."
         )
     if warning:
         out.append(warning)
@@ -171,19 +167,13 @@ def reminder(doc: tf.Document, prompt: str = "", project: Optional[str] = None) 
 
 
 def session_context(doc: tf.Document, source: str, project: Optional[str] = None) -> str:
-    parts = ["tasktrail is active in this project: the plan lives in TASKS.md at the project root.", "", RULES]
+    parts = ["tasktrail is active: the plan is TASKS.md at the project root.", "", RULES]
     if project:
         parts += settings_facts(project)
-    parts += ["", "Progress overview (what /tasktrail:status shows):", progress.overview(doc)]
+    parts += ["", "Progress overview (/tasktrail:status):", progress.overview(doc)]
     if source != "compact":
-        l1, l2 = progress.orientation(doc)
-        parts += [
-            "",
-            "tasktrail already showed the user this two-line session orientation directly (as a hook message),",
-            "so the first reply doesn't need to repeat it:",
-            l1,
-            l2,
-        ]
+        parts += ["", "The user already saw this orientation, so the first reply doesn't repeat it:"]
+        parts += list(progress.orientation(doc))
     text = "\n".join(parts)
     return text if len(text) <= MAX_SESSION else text[: MAX_SESSION - 30] + "\n(shortened; see TASKS.md)"
 

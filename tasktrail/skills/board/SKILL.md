@@ -13,6 +13,4 @@ tasktrail generated the page just now:
 !`"${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" board --project "${CLAUDE_PROJECT_DIR}"`
 ```
 
-Tell the user where the page is in two short lines: the `file://` link from the output above, and the one-line summary of where things stand. If the output says there's no TASKS.md, suggest `/tasktrail:init` instead.
-
-Offer to open it in their browser (`open <file>` on macOS, `xdg-open <file>` on Linux). Run that only if they say yes. Don't change `TASKS.md` or any other file, and don't start any work.
+Reply in two lines: the `file://` link from the output, and the one-line summary of where things stand. If there's no TASKS.md, suggest `/tasktrail:init` instead. Offer to open the page (`open <file>` on macOS, `xdg-open <file>` on Linux), and run that only if the user says yes. Don't change any file.

@@ -65,8 +65,7 @@ def milestone_state(doc: tf.Document, ms: tf.Section) -> Tuple[Optional[str], st
     done = ms.done_count
     n = len(real)
     if ms.complete:
-        when = span(ms.start_date, ms.complete_date)
-        return bar(1, 1, full=True), f"complete ({when})" if when else "complete"
+        return bar(1, 1, full=True), "done"
     if ms is doc.current_milestone:
         if ms.review or ms.all_done:
             return bar(done, n, full=True), f"{done}/{n} tasks, milestone review"
@@ -90,9 +89,9 @@ def header(doc: tf.Document) -> str:
     if cur is not None:
         return f"{title}: milestone {ms_all.index(cur) + 1} of {n}"
     if n and all(m.complete for m in ms_all):
-        return f"{title}: all {n} milestones complete"
+        return f"{title}: all {n} milestones done"
     done = sum(1 for m in ms_all if m.complete)
-    return f"{title}: {done} of {n} milestones complete" if n else f"{title}: no milestones yet"
+    return f"{title}: {done} of {n} milestones done" if n else f"{title}: no milestones yet"
 
 
 def _row(label: str, value: str) -> str:
@@ -108,7 +107,7 @@ def span(start: Optional[str], end: Optional[str]) -> str:
 def next_milestone_phrase(doc: tf.Document) -> str:
     nxt = doc.next_milestone()
     if nxt is None:
-        return "all milestones complete" if doc.milestones else "no milestones yet"
+        return "all milestones done" if doc.milestones else "no milestones yet"
     if nxt.proposed_tasks:
         k = len(nxt.proposed_tasks)
         return f"`approve {nxt.mid}` to start {nxt.label} ({k} proposed task{'s' if k != 1 else ''})"
@@ -148,19 +147,17 @@ def overview(doc: tf.Document, warnings: bool = True) -> str:
     else:
         out.append(_row("Now:", "nothing in progress"))
 
+    out.append(_row("Next:", next_phrase(doc)))
     you = doc.waiting_on_you()
     if you:
         items = []
         for t in you:
             unmet = doc.unmet_deps(t)
-            items.append(t.label() + (f" (after {', '.join(unmet)})" if unmet else ""))
+            items.append(t.label(tag=False) + (f" (after {', '.join(unmet)})" if unmet else ""))
         out.append(_row("Waiting on you:", "; ".join(items)))
-    else:
-        out.append(_row("Waiting on you:", "nothing"))
-
-    out.append(_row("Next:", next_phrase(doc)))
     k = len(doc.suggestions)
-    out.append(_row("Suggestions:", f"{k} waiting for your OK" if k else "none"))
+    if k:
+        out.append(_row("Suggestions:", f"{k} waiting for your OK"))
 
     if warnings and doc.warnings:
         out.append("")
@@ -171,7 +168,7 @@ def overview(doc: tf.Document, warnings: bool = True) -> str:
 def progress_block(doc: tf.Document, today: str) -> List[str]:
     """The generated block at the top of TASKS.md, so progress shows on GitHub too."""
     body = overview(doc, warnings=False).replace("`", "")
-    return [tf.BLOCK_START, "## Progress", "```text", *body.split("\n"), "```", f"_Updated {today}_", tf.BLOCK_END]
+    return [tf.BLOCK_START, "```text", *body.split("\n"), "```", tf.BLOCK_END]
 
 
 def with_progress_block(doc: tf.Document, today: str) -> tf.Document:
@@ -182,11 +179,7 @@ def orientation(doc: tf.Document) -> Tuple[str, str]:
     ms = doc.current_milestone
     cur = doc.current_task
     if ms is not None:
-        idx = doc.milestones.index(ms) + 1
-        where = (
-            f"{ms.label} (milestone {idx} of {len(doc.milestones)}, "
-            f"{ms.done_count}/{len(ms.real_tasks)} tasks done)"
-        )
+        where = f"{ms.label} · {ms.done_count}/{len(ms.real_tasks)} done"
     else:
         where = header(doc)
     now = f"Now: {cur.label(tag=False)}, {status_phrase(doc, cur, for_user=False)}" if cur else "nothing in progress"
@@ -203,9 +196,9 @@ def orientation(doc: tf.Document) -> Tuple[str, str]:
         parts.append("Waiting on you: " + ", ".join(t.id for t in you if t.id))
     k = len(doc.suggestions)
     if k:
-        parts.append(f"{k} suggestion{'s' if k != 1 else ''} waiting for your OK")
+        parts.append(f"{k} suggestion{'s' if k != 1 else ''}")
     if doc.warnings:
-        parts.append(f"{len(doc.warnings)} TASKS.md warning{'s' if len(doc.warnings) != 1 else ''} (see /tasktrail:status)")
+        parts.append(f"{len(doc.warnings)} TASKS.md warning{'s' if len(doc.warnings) != 1 else ''} (/tasktrail:status)")
     return line1, " · ".join(parts)
 
 
@@ -249,10 +242,10 @@ def start_report(doc: tf.Document) -> str:
         if not t.id:
             state += "; has no ID yet"
         dw = len(t.done_when)
-        extras = [f"{dw} 'Done when' condition{'s' if dw != 1 else ''}" if dw else "no 'Done when' yet"]
+        extras = [f"{dw} 'Done when' condition{'s' if dw != 1 else ''}"] if dw else []
         if t.plan is not None:
             extras.append("plan approved" if t.plan_approved else "plan written, not approved")
-        out.append(f"- {t.label()}: {state} ({'; '.join(extras)})")
+        out.append(f"- {t.label()}: {state}" + (f" ({'; '.join(extras)})" if extras else ""))
 
     others: List[str] = []
     for t in doc.tasks:
@@ -290,7 +283,7 @@ def add_report(doc: tf.Document) -> str:
     states = []
     for m in doc.milestones:
         if m.complete:
-            s = "complete"
+            s = "done"
         elif m is ms:
             s = "current, in review" if m.review else "current"
         elif m.proposed_tasks:
@@ -313,13 +306,13 @@ def _decision_text(d: tf.Decision) -> str:
 
 
 def _milestone_notes(ms: tf.Section) -> str:
-    notes = [t for _, t in ms.text_lines if not re.match(r"^(?:[-*+]\s+)?goal\s*:", t, re.I)]
+    notes = [t for i, t in ms.text_lines if i != ms.goal_line and not re.match(r"^(?:[-*+]\s+)?goal\s*:", t, re.I)]
     return tf.clip(" ".join(notes), 200)
 
 
 def _ms_state_word(doc: tf.Document, m: tf.Section) -> str:
     if m.complete:
-        return f"complete ({span(m.start_date, m.complete_date)})"
+        return "done"
     if m is doc.current_milestone:
         word = "current, in milestone review" if (m.review or m.all_done) else "current"
         return f"{word}, {m.done_count}/{len(m.real_tasks)} tasks done"
@@ -333,62 +326,42 @@ def _ms_state_word(doc: tf.Document, m: tf.Section) -> str:
 def review_brief(doc: tf.Document, ms: tf.Section) -> str:
     """Facts and steps for the milestone review (section 8 of the spec)."""
     start, end = ms.start_date, ms.end_date
-    out = [f"Milestone review data for {ms.label} (started {fmt_date(start) or '?'}, finished {fmt_date(end) or '?'}):"]
+    when = span(start, end)
+    out = [f"Milestone review data for {ms.label}" + (f" ({when})" if when else "") + ":"]
     built = []
     for t in ms.real_tasks:
-        extra = [fmt_date(t.confirmed_date)] if t.confirmed_date else []
-        n = len(t.feedback)
-        if n:
-            extra.append(f"{n} 'not yet' round{'s' if n != 1 else ''}")
-        built.append(t.label() + (f" ({', '.join(extra)})" if extra else ""))
+        n = t.rounds
+        built.append(t.label(tag=False) + (f" ({n} 'not yet' round{'s' if n != 1 else ''})" if n else ""))
     out.append("- Built: " + ("; ".join(built) or "nothing recorded"))
-    lo, hi = start or end, end
-    decs = [d for d in doc.decisions if d.date and lo and hi and lo <= d.date <= hi]
-    out.append("- Decisions recorded during it: " + ("; ".join(tf.clip(_decision_text(d), 140) for d in decs) or "none"))
+    if doc.decisions:
+        out.append("- Decisions: " + "; ".join(tf.clip(_decision_text(d), 100) for d in doc.decisions))
     rest = [m for m in doc.milestones if not m.complete and m is not ms]
     if rest:
         parts = []
         for m in rest:
-            goal = f"; goal: {tf.clip(m.goal, 120)}" if m.goal else ""
-            notes = _milestone_notes(m)
-            parts.append(f"{m.label} ({_ms_state_word(doc, m)}{goal}{'; notes: ' + notes if notes else ''})")
+            goal = f": {tf.clip(m.goal, 100)}" if m.goal else ""
+            parts.append(f"{m.label}{goal} ({_ms_state_word(doc, m)})")
         out.append("- Remaining milestones: " + " | ".join(parts))
-    else:
-        out.append("- Remaining milestones: none")
     if doc.suggestions:
-        out.append("- Suggestions still waiting: " + "; ".join(tf.clip(t.label(), 80) for t in doc.suggestions))
-    if doc.later:
-        out.append("- Later notes: " + "; ".join(tf.clip(x, 60) for x in doc.later[:8]))
+        out.append("- Suggestions waiting: " + "; ".join(tf.clip(t.label(), 80) for t in doc.suggestions))
 
-    out.append("The milestone review, in order (details: the tasktrail:workflow skill, 'Milestone review'):")
-    out.append("1. Recap: what was built, the decisions made, what changed compared with the original plan, and the dates (started → finished).")
-    out.append("2. Progress: the overview below, plus one short, genuine line acknowledging the milestone, without hype.")
-    out.append(
-        "3. Look ahead: check the remaining milestones against what was learned and propose changes "
-        "(add, remove, reorder, merge). Each change waits for the user's OK before TASKS.md changes."
-    )
     nxt = doc.next_milestone()
     if nxt is None:
-        out.append(
-            f"4. This was the last milestone. If the user wants to keep going, propose new milestones (with their OK); "
-            f"otherwise `done {ms.mid}` marks {ms.mid} complete."
-        )
+        step3 = f"This was the last milestone: offer new milestones, or `done {ms.mid}` to close it."
     elif nxt.proposed_tasks:
-        ids = ", ".join(t.id or "?" for t in nxt.proposed_tasks)
-        out.append(
-            f"4. Next breakdown: {nxt.label} already has proposed tasks ({ids}). Show them, adjust them with the user, "
-            f"and `approve {nxt.mid}` makes them real, marks {nxt.mid} current and {ms.mid} complete."
-        )
+        step3 = f"{nxt.label} already has proposed tasks; show them. `approve {nxt.mid}` starts it."
     elif nxt.real_tasks:
-        out.append(f"4. Next breakdown: {nxt.label} already has tasks; `approve {nxt.mid}` makes it current and marks {ms.mid} complete.")
+        step3 = f"{nxt.label} already has tasks. `approve {nxt.mid}` starts it."
     else:
-        out.append(
-            f"4. Next breakdown: propose tasks for {nxt.label} using what was learned (3–8 tasks of about one work session each, "
-            "with who-tags, 'Done when' and 'Depends on', including [you] work such as accounts, keys or deploys) and write them "
-            f"under its heading, each marked (proposed). The user can edit them; `approve {nxt.mid}` makes them real, "
-            f"marks {nxt.mid} current and {ms.mid} complete."
+        step3 = (
+            f"Propose 3–8 one-line tasks for {nxt.label} under its heading, each ending in (proposed). "
+            f"`approve {nxt.mid}` makes them real and starts it."
         )
-    out.append(f"The user can also close the review without starting another milestone by typing `done {ms.mid}`.")
+    out.append("The review, short (tasktrail:workflow skill, 'Milestone review'):")
+    out.append("1. Recap in 2–3 lines: what was built and what changed from the plan.")
+    out.append("2. The progress overview below, in a code block.")
+    out.append(f"3. Next: {step3} Mention changes to later milestones only if they're needed (each needs the user's OK).")
+    out.append(f"`done {ms.mid}` closes the review without starting the next milestone.")
     out.append("")
     out.append("Progress overview:")
     out.append(overview(doc))
@@ -416,7 +389,7 @@ def breakdown_report(doc: tf.Document) -> str:
             )
         out.append(tf.clip(line, 900))
     nxt = doc.next_milestone()
-    out.append(f"Default milestone to break down (no ID given): {nxt.label if nxt else 'none (all milestones are complete or current)'}")
+    out.append(f"Default milestone to break down (no ID given): {nxt.label if nxt else 'none (all milestones are done or current)'}")
     if doc.decisions:
         out.append("Decisions: " + " | ".join(tf.clip(_decision_text(d), 140) for d in doc.decisions))
     if doc.rules:
