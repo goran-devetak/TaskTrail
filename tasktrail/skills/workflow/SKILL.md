@@ -56,7 +56,7 @@ Never `cat`, `Read`, `head`, `source` or plain `grep` a secrets file, and never 
 
 ## Starting a task
 
-`/tasktrail:start` does this. It checks the task's dependencies, then adds `- Status: in progress`, `- Done when:` (1–5 observable conditions), `- Files:` and `- Plan:` (3–7 steps, each naming what it touches). For `[you]` it adds steps instead of a plan, and for `[together]` it shows options. Then it waits for the user. Once a plan is approved, don't edit its `Files:` line to hide a drift warning. If the task needs another file, say so.
+`/tasktrail:start` does this. It checks the task's dependencies, then adds `- Status: in progress` and `- Plan:` (3–7 steps, each naming what it touches) under the task, and writes the "Done when" conditions (1–5, observable) and the `Files:` line to `.tasktrail/tasks/T#.md`. For `[you]` it adds steps instead of a plan, and for `[together]` it shows options. Then it waits for the user. Once a plan is approved, don't edit the `Files:` line to hide a drift warning. If the task needs another file, say so.
 
 ## Review summary
 
@@ -65,7 +65,6 @@ Give it in chat, not in `TASKS.md`, and keep it short:
 - **Changed:** each file with a one-line reason, including tiny off-plan fixes. Check the reminder's "Files changed for T4" so nothing is missing.
 - **How to test:** numbered steps, and what the user should see.
 - **Unsure:** only if something was uncertain or skipped, or you added suggestions along the way.
-- **Check** (only when the understanding check is on): one or two short questions about how or why it works. Give the answers after the user replies.
 
 End with: *"`done T4` if it looks good, otherwise `not yet T4: …`."*
 
@@ -99,8 +98,6 @@ Then stop.
 # Recipe-sharing app
 
 A web app where people share and search recipes.
-First version: post a recipe, browse, search by ingredient.
-Not now: comments, mobile app.
 
 ## Rules
 - Write tests for every new function
@@ -116,10 +113,6 @@ Not now: comments, mobile app.
 - [x] T3 Recipe data model
 - [ ] T4 Post a recipe form
   - Status: in progress
-  - Done when:
-    - A recipe with title, ingredients and steps can be saved
-    - Empty title shows an error
-  - Files: src/components/RecipeForm.jsx, src/app/api/recipes/
   - Plan (approved):
     1. Form component
     2. POST /api/recipes endpoint
@@ -139,7 +132,8 @@ People can sign up and only edit their own recipes.
 
 Keep it this lean:
 
-- **One line per task.** Only the task being worked on has details (`Status`, `Done when`, `Files`, `Plan`, `Steps for you`, `Feedback`, `Note`). When it's done, tasktrail moves them to the log.
+- **Header.** The title and one sentence. Nothing else above the first section.
+- **One line per task.** Only the task being worked on has details in `TASKS.md` (`Status`, `Plan`, `Steps for you`, `Feedback`, `Note`). Its "Done when" and `Files:` go in `.tasktrail/tasks/T#.md`. When it's done, tasktrail moves all of it to the log.
 - **No clutter.** No `[claude]` tag, dates, reasons in parentheses, explanatory comments or empty sections.
 - **Markers go on the task line.** Dependencies are written `(after T4, T5)`, and proposed tasks end in `(proposed)`.
 - **Milestones.** A milestone that isn't broken down yet is just a heading and a one-line goal. Only the current milestone has tasks, apart from `(proposed)` ones.
@@ -154,7 +148,7 @@ Use the Edit tool. A hook checks every edit, and it blocks Bash commands that wr
 **You may:**
 - write plans (without `(approved)`)
 - set `in progress` or `ready for review`
-- add Done when, Files, Steps for you and notes to the current task
+- add a plan, Steps for you and notes to the current task
 - add suggestions and Later notes
 - record a decision the user just made
 - add tasks the user asked for
@@ -173,9 +167,8 @@ If an edit is blocked, don't retry it another way. Ask the user.
 ## Files tasktrail manages
 
 - **`.tasktrail/log.md`** lists the files changed per task (or under "Outside any task", which includes `quick:` work) and keeps finished tasks' details. Don't edit it.
+- **`.tasktrail/tasks/T#.md`** holds a started task's "Done when" and `Files:`. You write it during `/tasktrail:start`; tasktrail archives and removes it on `done T#`.
 - **Drift warnings.** When you edit a file outside the current task's `Files:` list, tasktrail sends a note. Say in one line whether the change belongs to the task (and give the reason in the review summary), is a tiny fix, or should be a suggestion.
-- **`.tasktrail/config.json`** holds the settings, for example `{"strict_plan_mode": true, "progress_block": false, "understanding_check": false, "commit_per_task": false}`. You may turn strict plan mode *on* when the user asks. Turning it off is up to them. Turn `commit_per_task` on only when they ask.
-- **Strict plan mode** (if it's on): only `TASKS.md` can change until the current task's plan is approved, except during a `quick:` message. Don't use Bash to get around it.
+- **`.tasktrail/config.json`** holds the one setting, `{"commit_per_task": false}`. Turn it on only when the user asks.
 - **Commit per task** (if it's on): `done T#` commits the task's logged files, `TASKS.md` and the log. tasktrail lists any leftovers. Pass them on to the user and don't commit them unasked.
-- **Progress block** (if it's on): generated by tasktrail at the top of `TASKS.md`. Leave it alone.
 - **`.tasktrail/board.html`** is the `/tasktrail:board` page. It's kept out of git.

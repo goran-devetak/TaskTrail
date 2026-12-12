@@ -165,16 +165,6 @@ def overview(doc: tf.Document, warnings: bool = True) -> str:
     return "\n".join(out)
 
 
-def progress_block(doc: tf.Document, today: str) -> List[str]:
-    """The generated block at the top of TASKS.md, so progress shows on GitHub too."""
-    body = overview(doc, warnings=False).replace("`", "")
-    return [tf.BLOCK_START, "```text", *body.split("\n"), "```", tf.BLOCK_END]
-
-
-def with_progress_block(doc: tf.Document, today: str) -> tf.Document:
-    return tf.set_generated_block(doc, progress_block(doc, today))
-
-
 def orientation(doc: tf.Document) -> Tuple[str, str]:
     ms = doc.current_milestone
     cur = doc.current_task

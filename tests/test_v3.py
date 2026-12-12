@@ -211,8 +211,8 @@ class Board(V3Case):
             "<title>Recipe-sharing app · tasktrail board</title>",
             "M1 Setup", "Done · Nov 26 → Nov 27", "M2 Recipes", "Not broken down yet",
             'aria-label="M2 Recipes: 2 of 4 tasks done"', "width:50.0%",
-            "Milestone done", "<div class=\"tdate\">Nov 30</div>", "T4 Post a recipe form<",
-            "1 file changed", "<code>src/a.js</code>", "D1 Stack: Next.js + PostgreSQL", "Table view",
+            "Milestone done: M1 Setup", "<div class=\"wdate\">Nov 30</div>", "T4 Post a recipe form<",
+            "1 file changed", "<code>src/a.js</code>", "D1 Stack: Next.js + PostgreSQL", ">38%<", "Nothing in progress.",
         ):
             self.assertIn(needle, page)
         with open(os.path.join(self.dir, ".tasktrail", ".gitignore")) as f:

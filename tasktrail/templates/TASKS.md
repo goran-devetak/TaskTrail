@@ -1,8 +1,6 @@
 # Project name
 
-What it is and who it's for, in a sentence.
-First version: what it must do.
-Not now: what it won't do yet.
+What it is and who it's for, in one sentence.
 
 ## Decisions
 - D1 Stack: the choice

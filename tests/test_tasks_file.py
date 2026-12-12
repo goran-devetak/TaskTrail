@@ -214,14 +214,12 @@ class Writers(unittest.TestCase):
         self.assertTrue(legacy.goal.startswith("A web app"))
         self.assertEqual(legacy.milestone("M3").goal, "people can sign up and only edit their own recipes.")
 
-    def test_progress_block_is_not_plan_content(self):
-        import progress
-
-        d = progress.with_progress_block(self.doc, "2026-11-30")
-        text = d.to_text()
-        self.assertTrue(text.startswith("# Recipe-sharing app\n\n<!-- tasktrail:progress -->\n```text\n"))
+    def test_old_progress_block_is_not_plan_content(self):
+        block = "<!-- tasktrail:progress -->\n```text\nM1 Setup 2/2\n```\n<!-- /tasktrail:progress -->\n\n"
+        text = self.doc.to_text().replace("# Recipe-sharing app\n\n", "# Recipe-sharing app\n\n" + block)
         self.assertEqual(tf.parse(text).goal, self.doc.goal)
         self.assertEqual(len(tf.parse(text).tasks), len(self.doc.tasks))
+        self.assertEqual(tf.drop_generated_block(tf.parse(text)).to_text(), self.doc.to_text())
 
     def test_drop_empty_section(self):
         d = tf.remove_task(self.doc, "T7")

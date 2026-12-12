@@ -111,7 +111,7 @@ def secret_kinds(text: str) -> List[str]:
     return found
 
 
-# The optional generated Progress block. Its content is rewritten by tasktrail.
+# The old generated Progress block (removed in 0.5). Still recognized so it isn't read as plan content.
 BLOCK_START = "<!-- tasktrail:progress -->"
 BLOCK_END = "<!-- /tasktrail:progress -->"
 _BLOCK_START_RX = re.compile(r"^\s*<!--\s*tasktrail:progress\b")
@@ -217,6 +217,8 @@ class Task:
     fields: List[Field] = field(default_factory=list)
     done_date: Optional[str] = None  # from the log (.tasktrail/log.md)
     feedback_rounds: int = 0  # archived "not yet" rounds, from the log
+    ext_done_when: List[str] = field(default_factory=list)  # from .tasktrail/tasks/T#.md
+    ext_files: List[str] = field(default_factory=list)  # from .tasktrail/tasks/T#.md
 
     # -- fields ------------------------------------------------------------
     def field(self, key: str) -> Optional[Field]:
@@ -313,7 +315,7 @@ class Task:
         out: List[str] = []
         for f in self.fields_named("done when"):
             out.extend(f.text_items)
-        return out
+        return out + [c for c in self.ext_done_when if c not in out]
 
     @property
     def feedback(self) -> List[Field]:
@@ -336,7 +338,7 @@ class Task:
                         p = token[0].strip("`'\"")
                         if p and p not in out:
                             out.append(p)
-        return out
+        return out + [p for p in self.ext_files if p not in out]
 
     def label(self, tag: bool = True) -> str:
         parts = [p for p in (self.id, self.title) if p]
@@ -1236,21 +1238,16 @@ def clear_not_broken_down(doc: Document, mid: str) -> Document:
     return _with_lines(doc, lines)
 
 
-def set_generated_block(doc: Document, block: List[str]) -> Document:
-    """Insert or replace the generated Progress block (right after the title)."""
+def drop_generated_block(doc: Document) -> Document:
+    """Remove the old generated Progress block (a setting tasktrail no longer has)."""
     lines = list(doc.lines)
     span = block_span(lines)
-    if span:
-        lines[span[0]:span[1] + 1] = block
-        return _with_lines(doc, lines)
-    if doc.title_line >= 0:
-        i = doc.title_line + 1
-        if i < len(lines) and not lines[i].strip():
-            lines[i + 1:i + 1] = block + [""]
-        else:
-            lines[i:i] = [""] + block + [""]
-    else:
-        lines[0:0] = block + [""]
+    if not span:
+        return doc
+    end = span[1] + 1
+    if end < len(lines) and not lines[end].strip():
+        end += 1
+    del lines[span[0]:end]
     return _with_lines(doc, lines)
 
 
@@ -1322,6 +1319,15 @@ def load(path: str) -> Tuple[Optional[Document], Optional[str]]:
         apply_history(doc, *worklog.history(os.path.dirname(os.path.abspath(path))))
     except Exception:
         pass  # dates are nice to have; never fail a hook over the log
+    try:
+        import details
+
+        project = os.path.dirname(os.path.abspath(path))
+        for t in doc.tasks:
+            if t.id and not t.is_done:
+                t.ext_done_when, t.ext_files = details.read(project, t.id)
+    except Exception:
+        pass
     return doc, None
 
 

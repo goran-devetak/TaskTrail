@@ -36,13 +36,10 @@ def reminder(project: str, t: tf.Task) -> str:
     drift = worklog.drift_for(project, t.id)
     if drift:
         listed += f" Outside its Files list (give a reason for each): {', '.join(drift[:10])}."
-    quiz = ""
-    if settings.get(project, "understanding_check"):
-        quiz = " End with one or two short questions that check the user understands the change."
     return (
         f"tasktrail: {t.id} is 'ready for review' but this reply has no review summary. Give it now, short: "
         "**Changed** (each file, one line why) and **How to test** (numbered steps); **Unsure** only if something "
-        f"is.{listed}{quiz} End with: `done {t.id}` or `not yet {t.id}: …`."
+        f"is.{listed} End with: `done {t.id}` or `not yet {t.id}: …`."
     )
 
 

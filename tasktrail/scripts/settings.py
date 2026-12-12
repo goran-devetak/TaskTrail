@@ -2,7 +2,7 @@
 """tasktrail settings and per-session state.
 
 Settings, from strongest to weakest:
-  1. the project's .tasktrail/config.json, e.g. {"strict_plan_mode": true}
+  1. the project's .tasktrail/config.json, e.g. {"commit_per_task": true}
   2. the plugin's userConfig (CLAUDE_PLUGIN_OPTION_<KEY>, set with /plugin configure
      for an installed plugin; plugins loaded with --plugin-dir don't get these)
   3. the defaults below
@@ -20,9 +20,6 @@ import time
 from typing import Dict, Optional, Tuple
 
 DEFAULTS: Dict[str, bool] = {
-    "strict_plan_mode": False,
-    "progress_block": False,
-    "understanding_check": False,
     "commit_per_task": False,
 }
 DIRNAME = ".tasktrail"

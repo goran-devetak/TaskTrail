@@ -1,8 +1,6 @@
 # Recipe-sharing app
 
 A web app where people share and search recipes.
-First version: post a recipe, browse, search by ingredient.
-Not now: comments, mobile app.
 
 ## Rules
 - Write tests for every new function
@@ -19,9 +17,6 @@ Not now: comments, mobile app.
 - [x] T3 Recipe data model
 - [ ] T4 Post a recipe form
   - Status: in progress
-  - Done when:
-    - A recipe with title, ingredients and steps can be saved
-    - Empty title shows an error
   - Plan (approved):
     1. Form component
     2. POST /api/recipes endpoint

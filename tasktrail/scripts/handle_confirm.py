@@ -27,6 +27,7 @@ from typing import List, Optional
 
 sys.dont_write_bytecode = True  # keep the plugin folder free of __pycache__
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import details  # noqa: E402
 import gitcommit  # noqa: E402
 import progress  # noqa: E402
 import settings  # noqa: E402
@@ -472,13 +473,14 @@ def run(data: dict) -> Optional[Outcome]:
     if out is not None and out.changed and out.doc is not None and out.block is None:
         if out.doc.high_water and out.command != "reject":
             out.doc = tf.set_high_water(out.doc)
-        if settings.get(project, "progress_block"):
-            out.doc = progress.with_progress_block(out.doc, today)
+        out.doc = tf.drop_generated_block(out.doc)
         if out.archive:
             # Into the log first: if saving TASKS.md failed, the details would otherwise be lost.
-            tid, title, milestone, details = out.archive
-            worklog.archive(project, tid, title, today, milestone, details)
+            tid, title, milestone, lines = out.archive
+            worklog.archive(project, tid, title, today, milestone, details.archive_lines(project, tid) + lines)
         tf.save(path, out.doc)
+        if out.archive:
+            details.remove(project, out.archive[0])
         if out.command == "done" and out.task_id and settings.get(project, "commit_per_task"):
             t = out.doc.task(out.task_id)
             if t is not None:

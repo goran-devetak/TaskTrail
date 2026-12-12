@@ -2,9 +2,8 @@ import json
 import os
 import unittest
 
-from helpers import T6_LINE, TODAY, ProjectCase, fixture, strip_block, tf
+from helpers import T6_LINE, TODAY, ProjectCase, fixture, tf
 
-import progress  # noqa: E402
 import settings  # noqa: E402
 import worklog  # noqa: E402
 
@@ -50,16 +49,16 @@ class V2Case(ProjectCase):
 class Settings(V2Case):
     def test_defaults_env_and_project(self):
         values, source, warn = settings.load(self.dir)
-        self.assertEqual(values, settings.DEFAULTS)
-        os.environ["CLAUDE_PLUGIN_OPTION_STRICT_PLAN_MODE"] = "true"
+        self.assertEqual(values, {"commit_per_task": False})
+        os.environ["CLAUDE_PLUGIN_OPTION_COMMIT_PER_TASK"] = "true"
         try:
-            self.assertTrue(settings.get(self.dir, "strict_plan_mode"))
-            self.config(strict_plan_mode=False)
+            self.assertTrue(settings.get(self.dir, "commit_per_task"))
+            self.config(commit_per_task=False, strict_plan_mode=True)  # removed settings are ignored
             values, source, _ = settings.load(self.dir)
-            self.assertFalse(values["strict_plan_mode"])
-            self.assertEqual(source["strict_plan_mode"], "project")
+            self.assertEqual(values, {"commit_per_task": False})
+            self.assertEqual(source["commit_per_task"], "project")
         finally:
-            del os.environ["CLAUDE_PLUGIN_OPTION_STRICT_PLAN_MODE"]
+            del os.environ["CLAUDE_PLUGIN_OPTION_COMMIT_PER_TASK"]
 
     def test_bad_config_warns(self):
         os.makedirs(os.path.join(self.dir, ".tasktrail"))
@@ -70,47 +69,18 @@ class Settings(V2Case):
         self.assertIn("couldn't be read", warn)
 
 
-class ProgressBlock(V2Case):
-    def test_written_after_confirmation_and_replaced(self):
-        self.config(progress_block=True)
+class OldProgressBlock(V2Case):
+    def test_removed_on_next_confirmation(self):
+        block = "<!-- tasktrail:progress -->\n```text\nM2 Recipes 1/4\n```\n<!-- /tasktrail:progress -->\n\n"
+        self.write(fixture().replace("# Recipe-sharing app\n\n", "# Recipe-sharing app\n\n" + block))
+        self.assertEqual(len(self.doc().tasks), len(tf.parse(fixture()).tasks))
         self.prompt("done T4")
         text = self.read()
-        lines = text.split("\n")
-        self.assertEqual(lines[0], "# Recipe-sharing app")
-        self.assertEqual(lines[1], "")
-        self.assertEqual(lines[2], "<!-- tasktrail:progress -->")
-        self.assertEqual(lines[3], "```text")
-        self.assertIn("M2 Recipes        █████░░░░░  2/4 tasks", text)
-        self.assertNotIn(TODAY, text)
-        self.prompt("done T5")
-        text = self.read()
-        self.assertEqual(text.count("<!-- tasktrail:progress"), 1)
-        self.assertIn("3/4 tasks", text)
-        # The rest of the file is untouched apart from the confirmations.
-        d = self.doc()
-        self.assertEqual(d.warnings, [])
-        self.assertEqual([t.id for t in d.tasks], ["T1", "T2", "T3", "T4", "T5", "T6", "T7"])
-        self.assertEqual(d.goal, tf.parse(fixture()).goal)
-        self.assertEqual(strip_block(text).split("\n")[2], "A web app where people share and search recipes.")
+        self.assertNotIn("tasktrail:progress", text)
+        self.assertEqual(text.split("\n")[2], "A web app where people share and search recipes.")
 
-    def test_off_by_default(self):
-        self.prompt("done T4")
-        self.assertNotIn("tasktrail:progress", self.read())
-
-    def test_claude_cannot_edit_it(self):
-        self.config(progress_block=True)
-        self.prompt("done T4")
-        out = self.edit(self.path, "2/4 tasks", "4/4 tasks")
-        self.assertTrue(denied(out))
-        self.assertIn("Progress block", out["hookSpecificOutput"]["permissionDecisionReason"])
-        # Other edits stay allowed.
+    def test_claude_may_edit_it(self):
         self.assertIsNone(self.edit(self.path, "## Later\n", "## Later\n- an idea\n"))
-
-    def test_no_title(self):
-        d = tf.parse(fixture().replace("# Recipe-sharing app\n\n", ""))
-        d = progress.with_progress_block(d, TODAY)
-        self.assertTrue(d.lines[0].startswith("<!-- tasktrail:progress"))
-        self.assertEqual(d.current_milestone.mid, "M2")
 
 
 class WorkLog(V2Case):
@@ -164,60 +134,17 @@ class WorkLog(V2Case):
         self.assertTrue(denied(out))
 
 
-class StrictMode(V2Case):
-    def unapproved(self):
+class TasktrailFiles(V2Case):
+    def test_unapproved_plan_does_not_block_other_files(self):
         self.write(fixture().replace("Plan (approved):", "Plan:"))
-
-    def test_off_by_default(self):
-        self.unapproved()
+        self.config(strict_plan_mode=True)  # no longer a setting
         self.assertIsNone(self.edit(self.src(), "1", "2"))
 
-    def test_blocks_until_ok_plan(self):
-        self.config(strict_plan_mode=True)
-        self.unapproved()
-        path = self.src()
-        out = self.edit(path, "1", "2")
-        self.assertTrue(denied(out))
-        self.assertIn("T4's plan isn't approved yet", out["hookSpecificOutput"]["permissionDecisionReason"])
-        self.assertIsNone(self.edit(self.path, "## Later\n", "## Later\n- x\n"))  # TASKS.md stays editable
-        self.prompt("ok plan")
-        self.assertIsNone(self.edit(path, "1", "2"))
-
-    def test_no_current_task_and_you_task(self):
-        self.config(strict_plan_mode=True)
-        self.write(fixture().replace("  - Status: in progress\n", ""))
-        out = self.edit(self.src(), "1", "2")
-        self.assertIn("no task is in progress", out["hookSpecificOutput"]["permissionDecisionReason"])
-        self.write(fixture().replace("  - Status: in progress\n", "").replace(
-            "- [ ] T5 Create image hosting account [you]", "- [ ] T5 Create image hosting account [you]\n  - Status: in progress"))
-        out = self.edit(self.src(), "1", "2")
-        self.assertIn("[you] task", out["hookSpecificOutput"]["permissionDecisionReason"])
-
-    def test_quick_message_and_outside_project(self):
-        self.config(strict_plan_mode=True)
-        self.unapproved()
-        path = self.src()
-        self.prompt("quick: rename the variable in src/app.js")
-        self.assertIsNone(self.edit(path, "1", "2"))
-        self.prompt("thanks, back to T4")
-        self.assertTrue(denied(self.edit(path, "1", "2")))
-        outside = os.path.join(os.path.dirname(self.dir), "elsewhere.txt")
-        self.assertIsNone(self.edit(outside, "a", "b"))
-
-    def test_config_cannot_be_loosened_by_claude(self):
-        self.config(strict_plan_mode=True)
+    def test_config_and_task_details_are_editable(self):
         cfg = os.path.join(self.dir, ".tasktrail", "config.json")
-        out = self.tool("guard_done.py", "Write", {"file_path": cfg, "content": '{"strict_plan_mode": false}'})
-        self.assertTrue(denied(out))
-        out = self.tool("guard_done.py", "Write", {"file_path": cfg, "content": "garbage"})
-        self.assertTrue(denied(out))
-        self.assertIsNone(
-            self.tool("guard_done.py", "Write", {"file_path": cfg, "content": '{"strict_plan_mode": true, "progress_block": false}'})
-        )
-
-    def test_config_can_be_tightened(self):
-        cfg = os.path.join(self.dir, ".tasktrail", "config.json")
-        self.assertIsNone(self.tool("guard_done.py", "Write", {"file_path": cfg, "content": '{"strict_plan_mode": true}'}))
+        self.assertIsNone(self.tool("guard_done.py", "Write", {"file_path": cfg, "content": '{"commit_per_task": true}'}))
+        det = os.path.join(self.dir, ".tasktrail", "tasks", "T4.md")
+        self.assertIsNone(self.tool("guard_done.py", "Write", {"file_path": det, "content": "Done when:\n- x\n"}))
 
     def test_bash_writes_to_tasktrail_files(self):
         import guard_done as g
@@ -296,14 +223,13 @@ class ReviewCheck(V2Case):
         self.prompt("what's a slug?")  # turn starts with T4 already ready for review
         self.assertIsNone(self.stop("A slug is the URL-friendly title."))
 
-    def test_lists_logged_files_and_understanding_check(self):
-        self.config(understanding_check=True)
+    def test_lists_logged_files(self):
         self.prompt("finish T4")
         self.hook("log_edit.py", {"tool_name": "Edit", "tool_input": {"file_path": self.src("form.js")}})
         self.set_ready()
         out = self.stop("ready for review")
         self.assertIn("src/form.js", out["reason"])
-        self.assertIn("questions that check the user understands", out["reason"])
+        self.assertNotIn("questions", out["reason"])
 
     def test_no_current_task(self):
         self.write(fixture().replace("  - Status: in progress\n", ""))
@@ -311,13 +237,12 @@ class ReviewCheck(V2Case):
 
 
 class SessionFacts(V2Case):
-    def test_settings_in_session_context(self):
-        self.config(strict_plan_mode=True, understanding_check=True)
+    def test_files_in_session_context(self):
         out, err, code = self.hook("inject_context.py", {"hook_event_name": "SessionStart", "source": "startup"})
         c = ctx(out)
-        self.assertIn("Strict plan mode is on", c)
-        self.assertIn("Understanding check is on", c)
         self.assertIn(".tasktrail/log.md", c)
+        self.assertIn(".tasktrail/tasks/T#.md", c)
+        self.assertNotIn("Strict plan mode", c)
 
 
 if __name__ == "__main__":

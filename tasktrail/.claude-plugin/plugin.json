@@ -1,7 +1,7 @@
 {
   "name": "tasktrail",
   "displayName": "TaskTrail",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Build a project one task at a time from a TASKS.md plan: Claude follows the plan and writes plans and review summaries, and only you approve plans and mark tasks done.",
   "author": {
     "name": "goran-devetak",
@@ -21,24 +21,6 @@
     "hosts": []
   },
   "userConfig": {
-    "strict_plan_mode": {
-      "type": "boolean",
-      "title": "Strict plan mode",
-      "description": "Block edits to files other than TASKS.md while the current task's plan isn't approved. A project's .tasktrail/config.json overrides this.",
-      "default": false
-    },
-    "progress_block": {
-      "type": "boolean",
-      "title": "Progress block in TASKS.md",
-      "description": "Keep a progress overview at the top of TASKS.md, so progress also shows on GitHub. Off by default; /tasktrail:status shows the same.",
-      "default": false
-    },
-    "understanding_check": {
-      "type": "boolean",
-      "title": "Understanding check in reviews",
-      "description": "End each review summary with one or two short questions that check you understand the change.",
-      "default": false
-    },
     "commit_per_task": {
       "type": "boolean",
       "title": "One git commit per confirmed task",

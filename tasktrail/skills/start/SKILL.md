@@ -1,6 +1,6 @@
 ---
 name: start
-description: Make a task current (by default the next one), add its "Done when" and a short plan, and wait for "ok plan" before writing code. Refuses tasks whose dependencies aren't done.
+description: Make a task current (by default the next one), write its "Done when" and a short plan, and wait for "ok plan" before writing code. Refuses tasks whose dependencies aren't done.
 disable-model-invocation: true
 argument-hint: "[T#]"
 allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/progress.py" *)
@@ -33,20 +33,27 @@ Follow the check above, and don't second-guess its dependency logic. Answer in a
 
 ## 2. Make it current
 
-Re-read `TASKS.md`, then use the Edit tool to add the status and 1–5 observable "Done when" conditions under the task (keep any that are already there):
+Re-read `TASKS.md`, then use the Edit tool to add only the status under the task:
 
 ```markdown
 - [ ] T4 Post a recipe form
   - Status: in progress
-  - Done when:
-    - A recipe with title, ingredients and steps can be saved
-    - Empty title shows an error
+```
+
+Write 1–5 observable "Done when" conditions to `.tasktrail/tasks/T4.md` (use the task's real ID; keep any conditions already there):
+
+```markdown
+# T4 Post a recipe form
+
+Done when:
+- A recipe with title, ingredients and steps can be saved
+- Empty title shows an error
 ```
 
 If the task would need more than 5 conditions, propose splitting it instead.
 
 ## 3. Then, depending on the who-tag
 
-- **No tag (or `[claude]`):** read code as needed, but don't change anything yet. Add `- Files:` (paths, folders like `src/api/`, or globs like `src/**/*.test.js`) and `- Plan:` with 3–7 numbered steps. Each step names what it touches and stays inside the task. Follow the Rules and Decisions, and if there's a real choice, show the options instead of picking one. Show the conditions and the plan in chat, and end with *"`ok plan` to approve, or tell me what to change."* **Then stop** until tasktrail reports that the user typed `ok plan`.
+- **No tag (or `[claude]`):** read code as needed, but don't change anything yet. Add a `Files:` line to `.tasktrail/tasks/T#.md` (paths, folders like `src/api/`, or globs like `src/**/*.test.js`), and `- Plan:` with 3–7 numbered steps under the task in `TASKS.md`. Each step names what it touches and stays inside the task. Follow the Rules and Decisions, and if there's a real choice, show the options instead of picking one. Show the conditions and the plan in chat, and end with *"`ok plan` to approve, or tell me what to change."* **Then stop** until tasktrail reports that the user typed `ok plan`.
 - **`[you]`:** never do the task yourself. Add `- Steps for you:` as a short checklist, with links to the official docs if you know them. Say where a secret goes, and never ask for its value. Say in one line what you'll check afterwards. When the user says they're done, run the safe checks from the tasktrail:workflow skill, report what you found, and ask for `done T#`.
 - **`[together]`:** show 2–3 options, each with a one-line trade-off, plus a recommendation, and wait. Record the user's choice under `## Decisions` as `- D# Topic: choice`. If code follows, plan it and wait for `ok plan`.

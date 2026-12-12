@@ -27,7 +27,7 @@ The planning happens in chat over a few messages. **Don't write any file, and do
    4. Which languages or frameworks do you know or want to learn, and are there limits like budget, hosting or a deadline?
 4. **Stack:** give 2–3 options, two or three lines each (fit, the user's experience, cost), and recommend one. The user picks. Skip this step if they've already chosen.
 5. **Draft:** show the full `TASKS.md` in a fenced block, laid out like `${CLAUDE_PLUGIN_ROOT}/templates/TASKS.md`:
-   - **Top:** `# Name`, then one sentence on what it is, `First version: …` and `Not now: …`.
+   - **Top:** `# Name`, then one sentence on what it is and who it's for. Nothing else.
    - **`## Already built`:** only for existing code, a few short bullets.
    - **`## Rules`:** only if the user named standing rules.
    - **`## Decisions`:** `- D1 Topic: choice`, one line each, using the next number for each new one.
