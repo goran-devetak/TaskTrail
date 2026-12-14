@@ -1,6 +1,6 @@
 {
   "name": "tasktrail",
-  "description": "TaskTrail: build a project one task at a time with Claude Code, with you approving plans and marking tasks done.",
+  "description": "TaskTrail: you write the code, one clear task at a time, with Claude as a small helper.",
   "owner": {
     "name": "goran-devetak",
     "url": "https://github.com/goran-devetak"
@@ -9,7 +9,7 @@
     {
       "name": "tasktrail",
       "source": "./tasktrail",
-      "description": "Build a project one task at a time from a TASKS.md plan: Claude follows the plan and writes plans and review summaries, and only you approve plans and mark tasks done."
+      "description": "Keep coding fun and stay in control: you write the code, one clear task at a time, and Claude explains, gives hints, reviews, and writes a small piece only when you ask."
     }
   ]
 }

@@ -1,6 +1,6 @@
 # TaskTrail
 
-A Claude Code plugin for building a project one task at a time, with the developer in the loop. The plan lives in a `TASKS.md` file that grows from an idea into milestones and tasks. Claude follows it one task at a time and writes a plan you approve before any code. Only you mark a task done.
+A Claude Code plugin that keeps coding fun: you write the code and know how all of it works, and Claude is a small helper beside you. It explains, gives hints, reviews, and writes a small piece only when you ask. Your project is a short `TASKS.md` of milestones and tasks, so you always know your next goal and see your progress.
 
 ## Install
 
@@ -11,7 +11,30 @@ In Claude Code:
 /plugin install tasktrail@tasktrail
 ```
 
-Then run `/tasktrail:init` in a project. Usage, settings and what the plugin runs are in the [plugin README](tasktrail/README.md).
+You only do this once; it then works in all your projects. You need Python 3.9 or newer, available as `python3`.
+
+## Use it in a project
+
+Open Claude Code in the project's folder, then:
+
+1. `/tasktrail:init <your idea>` plans the project with you and writes `TASKS.md` after your OK.
+2. `/tasktrail:start` gives you the next task.
+3. Write the code. Ask when you're stuck.
+4. `/tasktrail:review` checks your code.
+5. `done T1` finishes the task. Then go back to step 2.
+
+All commands and settings are in the [plugin README](tasktrail/README.md).
+
+## Update
+
+In a terminal, then restart Claude Code:
+
+```bash
+claude plugin marketplace update tasktrail
+claude plugin update tasktrail@tasktrail
+```
+
+To turn it off in one project, run `claude plugin disable tasktrail@tasktrail --scope local` in its folder.
 
 ## Repository layout
 

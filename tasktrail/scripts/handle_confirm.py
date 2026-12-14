@@ -3,8 +3,7 @@
 
 These run on the user's own message, so this script edits the file itself:
   done T4                    tick T4 and move its details to the log (last task: milestone review)
-  not yet T4: <feedback>     back to "in progress" with the feedback
-  ok plan [T4]               mark the current task's plan approved
+  reopen T4: <why>           untick a finished task
   approve T7 [after T5 | in M3]   move a suggestion into a milestone
   reject T7                  remove a suggestion (its ID is never reused)
   approve M3                 make M3's proposed tasks real and M3 current
@@ -12,7 +11,7 @@ These run on the user's own message, so this script edits the file itself:
 
 The message must start with the command (case doesn't matter); anything after
 it reaches Claude as part of the prompt. A command that can't apply (unknown
-ID, a suggestion, no plan yet, …) blocks the message and tells the user why,
+ID, a suggestion, …) blocks the message and tells the user why,
 so no turn is wasted.
 
 Normally run through on_prompt.py, which then adds the context reminder.
@@ -35,8 +34,7 @@ import tasks_file as tf  # noqa: E402
 import worklog  # noqa: E402
 
 _DONE = re.compile(r"^\s*done\s*:?\s+(T\d+)\b[\s,.:;!\-–—]*(?P<rest>.*)$", re.I | re.S)
-_NOT_YET = re.compile(r"^\s*not\s+yet\s*:?\s+(T\d+)\b\s*[:,.\-–—]?\s*(?P<rest>.*)$", re.I | re.S)
-_OK_PLAN = re.compile(r"^\s*ok(?:ay)?\s+plan\b(?:\s+(T\d+)\b)?[\s,.:;!\-–—]*(?P<rest>.*)$", re.I | re.S)
+_REOPEN = re.compile(r"^\s*reopen\s*:?\s+(T\d+)\b\s*[:,.\-–—]?\s*(?P<rest>.*)$", re.I | re.S)
 _DONE_M = re.compile(r"^\s*done\s*:?\s+(M\d+)\b[\s,.:;!\-–—]*(?P<rest>.*)$", re.I | re.S)
 _APPROVE_M = re.compile(r"^\s*approve\s*:?\s+(M\d+)\b[\s,.:;!\-–—]*(?P<rest>.*)$", re.I | re.S)
 _APPROVE_T = re.compile(r"^\s*approve\s*:?\s+(T\d+)\b(?P<rest>.*)$", re.I | re.S)
@@ -45,8 +43,7 @@ _PLACEMENT = re.compile(r"^[\s,]*(?:after\s+(T\d+)|in(?:to)?\s+(M\d+))\b", re.I)
 _PATTERNS = (
     ("done milestone", _DONE_M),
     ("done", _DONE),
-    ("not yet", _NOT_YET),
-    ("ok plan", _OK_PLAN),
+    ("reopen", _REOPEN),
     ("approve milestone", _APPROVE_M),
     ("approve", _APPROVE_T),
     ("reject", _REJECT_T),
@@ -112,7 +109,6 @@ def do_done(doc: tf.Document, tid: str, today: str) -> Outcome:
     if t.is_done:
         out.block = f"tasktrail: {tid} is already done."
         return out
-    before = t.status or "to do"
     out.task_id = tid
     details = [d for d in tf.task_details(doc, tid) if not re.match(r"^\s*[-*+]\s+status\s*:", d, re.I)]
     out.archive = (tid, t.title, t.milestone.label if t.milestone else "", details)
@@ -121,8 +117,8 @@ def do_done(doc: tf.Document, tid: str, today: str) -> Outcome:
     t = doc.task(tid)
     ms = t.milestone
     out.notes.append(
-        f"The user confirmed {t.label()} as done. tasktrail ticked it and moved its details to .tasktrail/log.md."
-        + ("" if before == "ready for review" else f" Its status had been '{before}'.")
+        f"The user finished {t.label()}. tasktrail ticked it and already showed them their progress, "
+        "so the reply is one or two lines: what this adds to the project, then what's next."
     )
     if ms is not None and ms is doc.current_milestone and ms.all_done:
         doc = tf.set_milestone_state(doc, ms.mid, "review")
@@ -131,94 +127,43 @@ def do_done(doc: tf.Document, tid: str, today: str) -> Outcome:
             "The milestone review comes next."
         )
         out.notes.append(progress.review_brief(doc, doc.milestone(ms.mid)))
-        out.user_message = f"tasktrail: {tid} done. {ms.mid} is finished; milestone review next."
+        n, total = doc.milestones.index(doc.milestone(ms.mid)) + 1, len(doc.milestones)
+        out.user_message = f"★ {t.label()} done, and that finishes {ms.label} (milestone {n} of {total})!"
     else:
         out.notes.append(_next_note(doc))
-        out.user_message = f"tasktrail: {tid} done."
+        where = f" · {ms.label} {progress.bar(ms.done_count, len(ms.real_tasks))} {ms.done_count}/{len(ms.real_tasks)}" if ms else ""
+        out.user_message = f"✓ {t.label()} done{where} · Next: {progress.next_phrase(doc)}"
     out.doc, out.changed = doc, True
     return out
 
 
-def do_not_yet(doc: tf.Document, tid: str, feedback: str, today: str) -> Outcome:
-    out = Outcome("not yet")
+def do_reopen(doc: tf.Document, tid: str, why: str) -> Outcome:
+    out = Outcome("reopen")
     t = doc.task(tid)
     if t is None:
         out.block = f"tasktrail: there's no task {tid} in TASKS.md."
         return out
-    bad = _not_a_real_task(doc, t, "sent back")
+    bad = _not_a_real_task(doc, t, "reopened")
     if bad:
         out.block = bad
         return out
-    other = doc.current_task if doc.current_task is not None and doc.current_task.id != tid else None
-    reopened = t.is_done
-    if reopened:
-        doc = tf.set_checked(doc, tid, False)
-    doc = tf.set_status(doc, tid, "in progress")
-    if feedback:
-        doc = tf.add_field(doc, tid, "Feedback", feedback)
+    if not t.is_done:
+        out.block = f"tasktrail: {tid} isn't done, so there's nothing to reopen."
+        return out
+    other = doc.current_task
+    doc = tf.set_checked(doc, tid, False)
+    if other is None:
+        doc = tf.set_status(doc, tid, "in progress")
+    if why:
+        doc = tf.add_field(doc, tid, "Note", why)
     t = doc.task(tid)
     ms = t.milestone
     if ms is not None and ms.review:
         doc = tf.set_milestone_state(doc, ms.mid, "current")
-    msg = f"The user said 'not yet' for {t.label()}; tasktrail set it back to 'in progress'"
-    msg += " (it had been ticked done; the tick is removed)." if reopened else "."
-    out.notes.append(msg)
-    if reopened and t.plan is None:
-        out.notes.append(
-            f"Its earlier 'Done when' and plan are archived in .tasktrail/log.md under {tid}. "
-            "They go back under the task (or a new plan is written), and code waits for `ok plan` again."
-        )
-    if feedback:
-        out.notes.append(f"Their feedback, now recorded under {tid}: “{tf.clip(feedback, 400)}”.")
-        out.notes.append(
-            "Work continues on this feedback within the approved plan; if it needs a different approach, "
-            "the plan change goes to the user first."
-        )
-    else:
-        out.notes.append("No feedback came with it, so the first step is asking the user what's missing.")
+    out.notes.append(f"The user reopened {t.label()}. Its earlier 'Done when' is in .tasktrail/log.md under {tid}.")
     if other is not None:
-        out.notes.append(
-            f"{other.label()} also has status '{other.status}'. Only one task is worked on at a time, "
-            "so the user picks which one continues."
-        )
-    out.user_message = f"tasktrail: {tid} is back in progress."
-    out.doc, out.changed = doc, True
-    return out
-
-
-def do_ok_plan(doc: tf.Document, tid: Optional[str]) -> Outcome:
-    out = Outcome("ok plan")
-    if tid:
-        t = doc.task(tid)
-        if t is None:
-            out.block = f"tasktrail: there's no task {tid} in TASKS.md."
-            return out
-        bad = _not_a_real_task(doc, t, "planned")
-        if bad:
-            out.block = bad
-            return out
-    else:
-        t = doc.current_task
-        if t is None:
-            out.block = "tasktrail: no task is in progress, so there's no plan to approve. Start one with /tasktrail:start."
-            return out
-        tid = t.id
-    if t.plan is None:
-        out.block = f"tasktrail: {tid} has no plan in TASKS.md yet. Claude writes it under the task first."
-        return out
-    if t.plan_approved:
-        out.notes.append(f"{tid}'s plan was already approved; nothing changed.")
-        out.doc = doc
-        return out
-    doc = tf.approve_plan(doc, tid)
-    if doc.task(tid).status is None:
-        doc = tf.set_status(doc, tid, "in progress")
-    t = doc.task(tid)
-    out.notes.append(
-        f"The user approved the plan for {t.label()} (tasktrail marked it 'Plan (approved)'). "
-        f"Implementation can start now, following the plan step by step and staying within {tid}."
-    )
-    out.user_message = f"tasktrail: plan for {tid} approved."
+        out.notes.append(f"{other.label()} stays the current task.")
+    out.user_message = f"tasktrail: {tid} is open again."
     out.doc, out.changed = doc, True
     return out
 
@@ -443,10 +388,8 @@ def process(prompt: str, doc: Optional[tf.Document], today: str) -> Optional[Out
     try:
         if name == "done":
             return do_done(doc, tid, today)
-        if name == "not yet":
-            return do_not_yet(doc, tid, rest, today)
-        if name == "ok plan":
-            return do_ok_plan(doc, tid)
+        if name == "reopen":
+            return do_reopen(doc, tid, rest)
         if name == "approve":
             return do_approve_task(doc, tid, rest, today)
         if name == "reject":
@@ -484,7 +427,7 @@ def run(data: dict) -> Optional[Outcome]:
         if out.command == "done" and out.task_id and settings.get(project, "commit_per_task"):
             t = out.doc.task(out.task_id)
             if t is not None:
-                result = gitcommit.commit_task(project, t, today)
+                result = gitcommit.commit_task(project, t)
                 out.notes.append(result.note)
                 if out.user_message:
                     out.user_message += f" ({result.short})"

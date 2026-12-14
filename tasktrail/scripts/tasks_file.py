@@ -80,28 +80,6 @@ SECRET_PATTERNS = [
 ]
 
 
-def matches_expected(rel_path: str, patterns: List[str]) -> bool:
-    """Does a project-relative path match a task's `Files:` list?
-    Entries can be exact paths, folders ('src/api/' or 'src/api') or globs ('src/*.test.js')."""
-    import fnmatch
-
-    rel = rel_path.replace(os.sep, "/")
-    for pat in patterns:
-        pat = pat.replace(os.sep, "/")
-        if pat.startswith("./"):
-            pat = pat[2:]
-        if not pat:
-            continue
-        if any(ch in pat for ch in "*?["):
-            if fnmatch.fnmatch(rel, pat):
-                return True
-            if pat.endswith("/**") and rel.startswith(pat[:-3] + "/"):
-                return True
-        elif rel == pat.rstrip("/") or rel.startswith(pat.rstrip("/") + "/"):
-            return True
-    return False
-
-
 def secret_kinds(text: str) -> List[str]:
     """Kinds of secret-looking strings in the text (never the values)."""
     found: List[str] = []
@@ -216,9 +194,7 @@ class Task:
     section: "Section"
     fields: List[Field] = field(default_factory=list)
     done_date: Optional[str] = None  # from the log (.tasktrail/log.md)
-    feedback_rounds: int = 0  # archived "not yet" rounds, from the log
     ext_done_when: List[str] = field(default_factory=list)  # from .tasktrail/tasks/T#.md
-    ext_files: List[str] = field(default_factory=list)  # from .tasktrail/tasks/T#.md
 
     # -- fields ------------------------------------------------------------
     def field(self, key: str) -> Optional[Field]:
@@ -299,53 +275,14 @@ class Task:
         return out
 
     @property
-    def plan(self) -> Optional[Field]:
-        return self.field("plan")
-
-    @property
-    def plan_approved(self) -> bool:
-        p = self.plan
-        if not p:
-            return False
-        text = ((p.qual or "") + " " + p.label).lower()
-        return "approved" in text and "not approved" not in text and "unapproved" not in text
-
-    @property
     def done_when(self) -> List[str]:
         out: List[str] = []
         for f in self.fields_named("done when"):
             out.extend(f.text_items)
         return out + [c for c in self.ext_done_when if c not in out]
 
-    @property
-    def feedback(self) -> List[Field]:
-        return self.fields_named("feedback")
-
-    @property
-    def rounds(self) -> int:
-        """'not yet' rounds: feedback still under the task plus archived ones."""
-        return len(self.feedback) + self.feedback_rounds
-
-    @property
-    def expected_files(self) -> List[str]:
-        """Paths or globs from a `Files:` field (v3 drift warning)."""
-        out: List[str] = []
-        for f in self.fields_named("files"):
-            for text in f.text_items:
-                for part in re.split(r"[,;]", text):
-                    token = part.strip().strip("`'\"").split()
-                    if token:
-                        p = token[0].strip("`'\"")
-                        if p and p not in out:
-                            out.append(p)
-        return out + [p for p in self.ext_files if p not in out]
-
-    def label(self, tag: bool = True) -> str:
-        parts = [p for p in (self.id, self.title) if p]
-        text = " ".join(parts) if parts else "(untitled task)"
-        if tag and self.who and self.who != "claude":  # Claude's tasks are the default, untagged
-            text += f" [{self.who}]"
-        return text
+    def label(self) -> str:
+        return " ".join(p for p in (self.id, self.title) if p) or "(untitled task)"
 
 
 @dataclass
@@ -455,9 +392,8 @@ class Document:
     current_milestone: Optional[Section] = None
     current_milestone_inferred: bool = False
     current_task: Optional[Task] = None
-    # From the log: {task id: done date} and {task id: archived "not yet" rounds}.
+    # From the log: {task id: done date}.
     done_dates: Dict[str, str] = field(default_factory=dict)
-    archived_rounds: Dict[str, int] = field(default_factory=dict)
 
     # -- text --------------------------------------------------------------
     def to_text(self) -> str:
@@ -518,15 +454,14 @@ class Document:
             return "still a suggestion"
         if d.proposed:
             return "proposed, not approved yet"
-        s = d.status or "to do"
-        return f"{s}, [{d.who}]" if d.who == "you" else s
+        return d.status or "to do"
 
     def open_tasks(self, ms: Optional[Section]) -> List[Task]:
         if ms is None:
             return []
         return [t for t in ms.tasks if not t.proposed and not t.is_done]
 
-    def next_task(self, skip_you: bool = False) -> Tuple[Optional[Task], List[str]]:
+    def next_task(self) -> Tuple[Optional[Task], List[str]]:
         """First open task (not the current one) whose dependencies are done.
 
         If every candidate is blocked, returns the first one together with
@@ -535,8 +470,6 @@ class Document:
         ms = self.current_milestone
         cur = self.current_task
         cands = [t for t in self.open_tasks(ms) if t is not cur and t.id]
-        if skip_you:
-            cands = [t for t in cands if t.who != "you"]
         for t in cands:
             if not self.unmet_deps(t):
                 return t, []
@@ -554,12 +487,6 @@ class Document:
             if not m.complete and m is not cur:
                 return m
         return None
-
-    def waiting_on_you(self) -> List[Task]:
-        cur = self.current_task
-        return [
-            t for t in self.open_tasks(self.current_milestone) if t.who == "you" and t is not cur
-        ]
 
     def next_ids(self) -> Dict[str, str]:
         highest = {"T": 0, "M": 0, "D": 0}
@@ -896,14 +823,12 @@ def parse(text: str) -> Document:
     return doc
 
 
-def apply_history(doc: Document, done_dates: Dict[str, str], rounds: Dict[str, int]) -> Document:
-    """Attach what the log knows (done dates, archived 'not yet' rounds) to the tasks."""
+def apply_history(doc: Document, done_dates: Dict[str, str]) -> Document:
+    """Fill in done dates from the log (TASKS.md itself doesn't keep them)."""
     doc.done_dates = dict(done_dates)
-    doc.archived_rounds = dict(rounds)
     for t in doc.tasks:
         if t.id:
             t.done_date = doc.done_dates.get(t.id)
-            t.feedback_rounds = doc.archived_rounds.get(t.id, 0)
     return doc
 
 
@@ -1001,7 +926,7 @@ class EditError(Exception):
 def _with_lines(doc: Document, lines: List[str]) -> Document:
     new = parse("\n".join(lines))
     new.crlf, new.bom, new.lossy = doc.crlf, doc.bom, doc.lossy
-    return apply_history(new, doc.done_dates, doc.archived_rounds)
+    return apply_history(new, doc.done_dates)
 
 
 def _need_task(doc: Document, tid: str) -> Task:
@@ -1055,7 +980,7 @@ def set_checked(doc: Document, tid: str, checked: bool, date: Optional[str] = No
         dates[t.id] = date
     elif not checked:
         dates.pop(t.id, None)
-    return apply_history(_with_lines(doc, lines), dates, doc.archived_rounds)
+    return apply_history(_with_lines(doc, lines), dates)
 
 
 def task_details(doc: Document, tid: str) -> List[str]:
@@ -1070,16 +995,12 @@ def task_details(doc: Document, tid: str) -> List[str]:
 
 
 def collapse_task(doc: Document, tid: str) -> Document:
-    """Remove a task's detail lines, so it's one line again. Its feedback
-    rounds are kept in the history (they're archived in the log)."""
+    """Remove a task's detail lines, so it's one line again."""
     t = _need_task(doc, tid)
     if t.end <= t.line + 1:
         return doc
-    rounds = dict(doc.archived_rounds)
-    if t.rounds:
-        rounds[t.id] = t.rounds
     new = _with_lines(doc, doc.lines[: t.line + 1] + doc.lines[t.end:])
-    return apply_history(new, doc.done_dates, rounds)
+    return apply_history(new, doc.done_dates)
 
 
 def drop_empty_section(doc: Document, kind: str) -> Document:
@@ -1130,18 +1051,6 @@ def add_field(doc: Document, tid: str, label: str, value: str) -> Document:
     lines = list(doc.lines)
     value = " ".join(value.split())
     lines.insert(t.end, f"{_detail_indent(doc, t)}- {label}: {value}".rstrip())
-    return _with_lines(doc, lines)
-
-
-def approve_plan(doc: Document, tid: str) -> Document:
-    t = _need_task(doc, tid)
-    p = t.plan
-    if p is None:
-        raise EditError(f"{tid} has no plan")
-    label = re.sub(r"(?i)\s*approved\s*", " ", p.label).strip() or "Plan"
-    value = f" {p.value}" if p.value else ""
-    lines = list(doc.lines)
-    lines[p.line] = f"{p.indent}{p.bullet} {label} (approved):{value}"
     return _with_lines(doc, lines)
 
 
@@ -1316,7 +1225,7 @@ def load(path: str) -> Tuple[Optional[Document], Optional[str]]:
     try:
         import worklog
 
-        apply_history(doc, *worklog.history(os.path.dirname(os.path.abspath(path))))
+        apply_history(doc, worklog.history(os.path.dirname(os.path.abspath(path))))
     except Exception:
         pass  # dates are nice to have; never fail a hook over the log
     try:
@@ -1325,7 +1234,7 @@ def load(path: str) -> Tuple[Optional[Document], Optional[str]]:
         project = os.path.dirname(os.path.abspath(path))
         for t in doc.tasks:
             if t.id and not t.is_done:
-                t.ext_done_when, t.ext_files = details.read(project, t.id)
+                t.ext_done_when = details.read(project, t.id)
     except Exception:
         pass
     return doc, None

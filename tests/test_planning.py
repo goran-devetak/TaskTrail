@@ -106,7 +106,7 @@ class RejectSuggestion(Base):
         out = self.prompt("reject T7: not worth it")
         d = self.doc()
         self.assertIsNone(d.task("T7"))
-        self.assertIn("<!-- tasktrail: last-ids T7 M4 D2 -->", self.read())
+        self.assertIn("<!-- tasktrail: last-ids T7 M4 -->", self.read())
         self.assertNotIn("## Suggested", self.read())
         self.assertEqual(d.next_ids()["T"], "T8")
         self.assertIn("not worth it", ctx(out))
@@ -117,7 +117,7 @@ class RejectSuggestion(Base):
         text = self.read().replace(T6_LINE, T6_LINE + "- [ ] T12 New\n")
         self.write(text)
         self.prompt("done T4")
-        self.assertIn("last-ids T12 M4 D2", self.read())
+        self.assertIn("last-ids T12 M4", self.read())
 
     def test_reject_real_task_blocks(self):
         out = self.prompt("reject T4")
@@ -235,7 +235,6 @@ class DoneMilestone(Base):
 
 class MilestoneReview(Base):
     def test_review_brief_on_last_task(self):
-        self.prompt("not yet T4: the error message is missing")
         self.prompt("done T4")
         self.prompt("done T5")
         out = self.prompt("done T6")
@@ -243,7 +242,7 @@ class MilestoneReview(Base):
         for needle in (
             "tasktrail marked M2 as (review)",
             "Milestone review data for M2 Recipes (Nov 30)",
-            "T4 Post a recipe form (1 'not yet' round)",
+            "T4 Post a recipe form",
             "- Remaining milestones: M3 User accounts: People can sign up",
             "Propose 3–8 one-line tasks for M3 User accounts",
             "`approve M3` makes them real and starts it",
@@ -310,7 +309,6 @@ class Reports(ProjectCase):
         self.assertIn("- M4 Online: not broken down yet. Goal: The app runs on a public URL.", r)
         self.assertNotIn("Notes:", r)  # the goal line isn't repeated as a note
         self.assertIn("Next free task ID: T8", r)
-        self.assertIn("D1 Stack: Next.js + PostgreSQL", r)
 
 
 class GuardWithProposals(Base):
@@ -341,19 +339,16 @@ class Lifecycle(Base):
 
     def test_idea_to_second_milestone(self):
         self.write(
-            "# Recipes\n\nShare recipes.\n\n## Decisions\n- D1 Stack: Next.js + PostgreSQL\n\n"
-            "## M1 Setup (current)\n- [ ] T1 Create GitHub repo [you]\n- [ ] T2 Project skeleton (after T1)\n\n"
+            "# Recipes\n\nShare recipes.\n\n"
+            "## M1 Setup (current)\n- [ ] T1 Create GitHub repo\n- [ ] T2 Project skeleton (after T1)\n\n"
             "## M2 Recipes\nUsers can post recipes.\n"
         )
         self.assertEqual(self.doc().goal, "Share recipes.")
         self.prompt("done T1")
         self.write(self.read().replace(
             "- [ ] T2 Project skeleton (after T1)",
-            "- [ ] T2 Project skeleton (after T1)\n  - Status: in progress\n  - Done when:\n    - It starts\n"
-            "  - Plan:\n    1. scaffold",
+            "- [ ] T2 Project skeleton (after T1)\n  - Status: in progress",
         ))
-        self.prompt("ok plan")
-        self.assertTrue(self.doc().task("T2").plan_approved)
         out = self.prompt("done T2")
         self.assertIn("Propose 3–8 one-line tasks for M2 Recipes", ctx(out))
         self.write(self.read().replace("Users can post recipes.\n", "Users can post recipes.\n- [ ] T3 Recipe model (proposed)\n"))
@@ -366,8 +361,8 @@ class Lifecycle(Base):
         # The whole file stays this small.
         self.assertEqual(
             self.read(),
-            "# Recipes\n\nShare recipes.\n\n## Decisions\n- D1 Stack: Next.js + PostgreSQL\n\n"
-            "## M1 Setup (done)\n- [x] T1 Create GitHub repo [you]\n- [x] T2 Project skeleton\n\n"
+            "# Recipes\n\nShare recipes.\n\n"
+            "## M1 Setup (done)\n- [x] T1 Create GitHub repo\n- [x] T2 Project skeleton\n\n"
             "## M2 Recipes (current)\nUsers can post recipes.\n- [ ] T3 Recipe model\n",
         )
 

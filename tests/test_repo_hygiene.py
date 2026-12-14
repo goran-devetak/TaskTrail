@@ -9,10 +9,10 @@ class RepoHygiene(unittest.TestCase):
     """Checks the plugin directory runs too: no secret-looking strings, no junk files."""
 
     def files(self):
-        out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True)
+        out = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True)
         if out.returncode != 0:
             self.skipTest("not a git checkout")
-        return [f for f in out.stdout.split("\n") if f]
+        return [f for f in out.stdout.split("\n") if f and os.path.exists(os.path.join(ROOT, f))]
 
     def test_no_secret_looking_strings(self):
         hits = []

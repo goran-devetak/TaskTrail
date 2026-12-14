@@ -2,10 +2,9 @@ import json
 import os
 import unittest
 
-from helpers import T6_LINE, TODAY, ProjectCase, fixture, tf
+from helpers import T6_LINE, ProjectCase, fixture, tf
 
 import settings  # noqa: E402
-import worklog  # noqa: E402
 
 
 def ctx(out):
@@ -37,14 +36,6 @@ class V2Case(ProjectCase):
 
     def edit(self, path, old, new):
         return self.tool("guard_done.py", "Edit", {"file_path": path, "old_string": old, "new_string": new})
-
-    def src(self, name="app.js", text="console.log(1)\n"):
-        path = os.path.join(self.dir, "src", name)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            f.write(text)
-        return path
-
 
 class Settings(V2Case):
     def test_defaults_env_and_project(self):
@@ -83,62 +74,11 @@ class OldProgressBlock(V2Case):
         self.assertIsNone(self.edit(self.path, "## Later\n", "## Later\n- an idea\n"))
 
 
-class WorkLog(V2Case):
-    def post(self, path, tool="Edit", response=None):
-        return self.hook(
-            "log_edit.py",
-            {"tool_name": tool, "tool_input": {"file_path": path}, "tool_response": response or {}, "session_id": self.session},
-        )
-
-    def log(self):
-        with open(os.path.join(self.dir, ".tasktrail", "log.md")) as f:
-            return f.read()
-
-    def test_logs_under_current_task(self):
-        a = self.src("a.js")
-        self.post(a, "Write", {"type": "create"})
-        self.post(a)
-        self.post(self.src("b.js"))
-        log = self.log()
-        self.assertIn("## T4 Post a recipe form", log)
-        self.assertRegex(log, r"- `src/a\.js` · created · 2 changes · " + TODAY + r" \d\d:\d\d → " + TODAY)
-        self.assertRegex(log, r"- `src/b\.js` · edited · 1 change · " + TODAY)
-        self.assertEqual(worklog.files_for(self.dir, "T4"), ["src/a.js", "src/b.js"])
-        out = self.prompt("hello")
-        self.assertIn("Files changed for T4 so far (work log): src/a.js | src/b.js", ctx(out))
-
-    def test_outside_any_task_and_skips(self):
-        self.write(fixture().replace("  - Status: in progress\n", ""))
-        self.post(self.src("c.js"))
-        self.post(self.path)  # TASKS.md itself isn't logged
-        log = self.log()
-        self.assertIn("## Outside any task", log)
-        self.assertNotIn("TASKS.md", log)
-
-    def test_no_tasks_file_no_log(self):
-        os.remove(self.path)
-        self.post(self.src("d.js"))
-        self.assertFalse(os.path.exists(os.path.join(self.dir, ".tasktrail")))
-
-    def test_update_keeps_other_sections(self):
-        lines = worklog.update([], "T1", "One", "x.js", True, "2026-01-01 10:00")
-        lines = worklog.update(lines, "T2", "Two", "y.js", False, "2026-01-02 10:00")
-        lines = worklog.update(lines, "T1", "One (renamed)", "x.js", False, "2026-01-03 10:00")
-        text = "\n".join(lines)
-        self.assertEqual(text.count("## T1"), 1)
-        self.assertIn("- `x.js` · created · 2 changes · 2026-01-01 10:00 → 2026-01-03 10:00", text)
-
-    def test_claude_cannot_edit_log(self):
-        self.post(self.src("a.js"))
-        out = self.edit(os.path.join(self.dir, ".tasktrail", "log.md"), "src/a.js", "src/z.js")
-        self.assertTrue(denied(out))
-
-
 class TasktrailFiles(V2Case):
-    def test_unapproved_plan_does_not_block_other_files(self):
-        self.write(fixture().replace("Plan (approved):", "Plan:"))
-        self.config(strict_plan_mode=True)  # no longer a setting
-        self.assertIsNone(self.edit(self.src(), "1", "2"))
+    def test_claude_cannot_edit_log(self):
+        self.prompt("done T4")
+        out = self.edit(os.path.join(self.dir, ".tasktrail", "log.md"), "T4", "T5")
+        self.assertTrue(denied(out))
 
     def test_config_and_task_details_are_editable(self):
         cfg = os.path.join(self.dir, ".tasktrail", "config.json")
@@ -173,8 +113,8 @@ class Secrets(V2Case):
                 self.assertNotIn(value, reason)
 
     def test_variable_names_are_fine(self):
-        new = "- [ ] T5 Create image hosting account [you]\n  - Steps for you:\n    1. Put the key in `.env` as `STRIPE_API_KEY`\n"
-        self.assertIsNone(self.edit(self.path, "- [ ] T5 Create image hosting account [you]\n", new))
+        new = "- [ ] T5 Create image hosting account\n  - Steps for you:\n    1. Put the key in `.env` as `STRIPE_API_KEY`\n"
+        self.assertIsNone(self.edit(self.path, "- [ ] T5 Create image hosting account\n", new))
 
     def test_existing_secret_does_not_block_other_edits_but_warns(self):
         self.write(fixture().replace("## Later\n", "## Later\n- old note token" ": abcdef1234567890xyz\n"))
@@ -184,56 +124,6 @@ class Secrets(V2Case):
         line_no = self.read().split("\n").index("- old note token" ": abcdef1234567890xyz") + 1
         self.assertIn(f"line {line_no}", warning)
         self.assertNotIn("abcdef1234567890xyz", warning)
-
-
-class ReviewCheck(V2Case):
-    def stop(self, message, active=False):
-        return self.hook(
-            "review_check.py",
-            {"hook_event_name": "Stop", "session_id": self.session, "stop_hook_active": active,
-             "last_assistant_message": message},
-        )[0]
-
-    def set_ready(self):
-        self.write(self.read().replace("Status: in progress", "Status: ready for review"))
-
-    def test_reminds_once_when_summary_missing(self):
-        self.prompt("finish T4")  # turn starts with T4 in progress
-        self.set_ready()
-        out = self.stop("Done! T4 is ready for review.")
-        self.assertEqual(out["decision"], "block")
-        self.assertIn("no review summary", out["reason"])
-        self.assertIn("`done T4`", out["reason"])
-        self.assertIsNone(self.stop("still no summary", active=True))  # never loops
-
-    def test_summary_present(self):
-        self.prompt("finish T4")
-        self.set_ready()
-        msg = "**What changed:** src/a.js (form)\n**How to test it:** 1. run npm test\n**Uncertain:** none"
-        self.assertIsNone(self.stop(msg))
-
-    def test_short_summary_headings(self):
-        import review_check
-
-        self.assertTrue(review_check.has_summary("**Changed:**\n- src/a.js: the form\n\n**How to test:**\n1. npm test"))
-        self.assertFalse(review_check.has_summary("Nothing changed yet. How to test comes later."))
-
-    def test_only_on_the_transition(self):
-        self.set_ready()
-        self.prompt("what's a slug?")  # turn starts with T4 already ready for review
-        self.assertIsNone(self.stop("A slug is the URL-friendly title."))
-
-    def test_lists_logged_files(self):
-        self.prompt("finish T4")
-        self.hook("log_edit.py", {"tool_name": "Edit", "tool_input": {"file_path": self.src("form.js")}})
-        self.set_ready()
-        out = self.stop("ready for review")
-        self.assertIn("src/form.js", out["reason"])
-        self.assertNotIn("questions", out["reason"])
-
-    def test_no_current_task(self):
-        self.write(fixture().replace("  - Status: in progress\n", ""))
-        self.assertIsNone(self.stop("anything"))
 
 
 class SessionFacts(V2Case):

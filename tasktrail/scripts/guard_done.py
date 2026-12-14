@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""PreToolUse guard: Claude can't mark tasks done or approve things in TASKS.md.
+"""PreToolUse guard: the user writes the code, and only the user ticks tasks.
+
+Project files: in a project with a TASKS.md, any edit by Claude to a file that
+isn't tasktrail's own asks the user first (permissionDecision "ask"), so
+code never changes without them seeing it. Bash commands that write files get
+the same question, on a best-effort basis.
+
+TASKS.md: Claude can't mark tasks done or approve things.
 
 For Edit / MultiEdit / Write on a file named TASKS.md, the proposed change is
 applied in memory and compared with the current file. The call is denied if:
@@ -8,7 +15,6 @@ applied in memory and compared with the current file. The call is denied if:
     is being created) becomes "(current)"
   - a suggestion moves out of "Suggested" into a milestone
   - a "(proposed)" marker is removed from a task that stays
-  - a plan gets marked "(approved)"
 Everything else is allowed.
 
 For Bash this is best effort: commands that mention TASKS.md and look like
@@ -16,7 +22,7 @@ they write to it are denied, and Claude is pointed to the Edit tool, which
 the guard can check. It can't catch everything (a script file that writes
 TASKS.md, a path built from variables or globs, and so on).
 
-v2 adds:
+Also denied:
   - secrets: an edit that would add an API key, token or password to
     TASKS.md is denied (only the kind is reported, never the value)
   - .tasktrail/log.md (the work log) can't be edited by Claude
@@ -39,12 +45,12 @@ import tasks_file as tf  # noqa: E402
 
 DENY_REASON = (
     "Only the user can mark tasks done or approve suggestions. "
-    "Set 'ready for review' and ask them."
+    "They type `done T#` when they're happy with it."
 )
 BASH_REASON = (
     "tasktrail blocks Bash commands that write to TASKS.md or its own files in .tasktrail/, because "
-    "it can't check what they change. Use the Edit tool for allowed changes to TASKS.md (plans, "
-    "'Status: ready for review', suggestions, Later notes). Only the user marks tasks done, by typing `done T#`."
+    "it can't check what they change. Use the Edit tool for allowed changes to TASKS.md "
+    "(starting a task, suggestions, Later notes). Only the user marks tasks done, by typing `done T#`."
 )
 SECRET_REASON = (
     "tasktrail blocked this edit: it would put {kinds} into TASKS.md. Secrets never go in TASKS.md "
@@ -52,6 +58,11 @@ SECRET_REASON = (
 )
 LOG_REASON = (
     "tasktrail blocked this edit: .tasktrail/log.md is written by tasktrail only, so it stays a faithful record."
+)
+
+ASK_REASON = (
+    "tasktrail: you write the code here. Claude wants to change {what}. "
+    "Allow it only if you asked for this piece."
 )
 
 _MENTION = re.compile(r"tasks\.md|\.tasktrail/(?:log\.md|config\.json)", re.I)
@@ -121,8 +132,6 @@ def violations(old: tf.Document, new: tf.Document, creating: bool) -> List[str]:
             out.append(f"suggestion {t.id} would move into {t.section.mid}")
         if a is not None and a.proposed and not t.proposed:
             out.append(f"the '(proposed)' marker would be removed from {t.id}")
-        if t.plan_approved and (a is None or not a.plan_approved):
-            out.append(f"{t.id}'s plan would be marked approved (the user types `ok plan`)")
     for m in new.milestones:
         a = old.milestone(m.mid)
         if m.complete and (a is None or not a.complete):
@@ -151,7 +160,6 @@ def fragment_violations(ti: dict, tool: str) -> List[str]:
         (r"^\s*[-*+]\s+\[[xX]\]", "a task would be ticked [x]"),
         (r"status\s*:\s*(done|complete|completed|confirmed)\b", "a task would be set to 'Status: done'"),
         (r"\(\s*(confirmed|complete|completed)\b", "a '(confirmed …)' or '(complete …)' marker would be added"),
-        (r"\(\s*approved\s*\)", "a plan would be marked approved"),
         (r"^#{1,6}\s+.*\((?:[^()]*,\s*)?\s*(review|current|done|finished)\s*(?:,[^()]*)?\)", "a milestone marker would change"),
     ]
     out = []
@@ -386,6 +394,72 @@ def bash_write_reason(cmd: str, depth: int = 0) -> Optional[str]:
 
 
 # --------------------------------------------------------------------------
+# The user's code: ask before Claude changes it
+# --------------------------------------------------------------------------
+
+_HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|\Z)", re.S)
+_CODE_WRITES = re.compile(r"open\([^)]*,\s*['\"][wax]|write_text|write_bytes|writeFile|appendFile|File\.write")
+
+
+def code_target(path: str, data: dict) -> Optional[str]:
+    """Project-relative path if this is one of the user's files, else None."""
+    project = tf.project_dir(data)
+    if not os.path.exists(tf.tasks_path(project)):
+        return None
+    full = os.path.join(str(data.get("cwd") or project), os.path.expanduser(path))
+    rel = _inside(full, project)
+    if rel is None or is_tasks_file(rel) or rel.split(os.sep)[0] == settings.DIRNAME:
+        return None
+    return rel
+
+
+def bash_code_write(cmd: str, data: dict) -> Optional[str]:
+    """What a command would write in the project (best effort), or None."""
+    if not isinstance(cmd, str) or code_target("x", dict(data, cwd=None)) is None:
+        return None
+    bare = _HEREDOC.sub(lambda m: m.group(3) + "\n", cmd)
+    tokens = _tokens(bare.replace("\n", " ; "))
+    if tokens is None:
+        return None
+    for seg in _segments(tokens):
+        for i, tok in enumerate(seg[:-1]):
+            if tok in _REDIRECTS and not seg[i + 1].startswith("/dev/"):
+                rel = code_target(seg[i + 1], data)
+                if rel:
+                    return rel
+        seg, _ = _unwrap(seg)
+        if not seg:
+            continue
+        prog, args = os.path.basename(seg[0]), seg[1:]
+        plain = [a for a in args if not a.startswith("-")]
+        if prog in ("sed", "gsed", "perl") and any(re.match(r"^-[A-Za-z]*i", a) or a.startswith("--in-place") for a in args):
+            rel = code_target(plain[-1], data) if plain else None
+            if rel:
+                return rel
+        elif prog == "tee":
+            rel = next((r for r in (code_target(a, data) for a in plain if not a.startswith("/dev/")) if r), None)
+            if rel:
+                return rel
+        elif prog == "patch" or (prog == "git" and plain[:1] == ["apply"]):
+            return "files with a patch"
+        elif _INTERPRETERS.match(prog) and _CODE_WRITES.search(cmd):
+            return "files with a script"
+    return None
+
+
+# --------------------------------------------------------------------------
+
+
+def ask(what: str) -> None:
+    tf.emit(
+        {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "ask",
+                "permissionDecisionReason": ASK_REASON.format(what=what),
+            }
+        }
+    )
 
 
 def deny(reason: str) -> None:
@@ -411,10 +485,19 @@ def main() -> int:
             reason = check_file_tool(tool, ti, data)
             if reason:
                 deny(reason)
+                return 0
+            path = ti.get("file_path") or ti.get("notebook_path")
+            rel = code_target(str(path), data) if path else None
+            if rel:
+                ask(rel)
         elif tool == "Bash":
             why = bash_write_reason(ti.get("command", ""))
             if why:
                 deny(f"{BASH_REASON} (This command {why}.)")
+                return 0
+            rel = bash_code_write(ti.get("command", ""), data)
+            if rel:
+                ask(rel)
     except Exception as e:
         sys.stderr.write(f"tasktrail guard skipped a check ({type(e).__name__}: {e}).\n")
     return 0

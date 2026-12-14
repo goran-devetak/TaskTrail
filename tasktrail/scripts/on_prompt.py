@@ -8,26 +8,13 @@ Running both steps in one process keeps the order.
 from __future__ import annotations
 
 import os
-import re
 import sys
 
 sys.dont_write_bytecode = True  # keep the plugin folder free of __pycache__
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import handle_confirm  # noqa: E402
 import inject_context  # noqa: E402
-import settings  # noqa: E402
 import tasks_file as tf  # noqa: E402
-
-
-def record_turn(data: dict) -> None:
-    """Remember how this turn started: task statuses (for the Stop review check)
-    and whether it's a `quick:` message (for strict plan mode)."""
-    doc, err = tf.load(tf.tasks_path(tf.project_dir(data)))
-    if doc is None:
-        return
-    statuses = {t.id: t.status for t in doc.tasks if t.id and t.status}
-    quick = bool(re.match(r"^\s*quick:", data.get("prompt") or "", re.I))
-    settings.save_state(data.get("session_id"), {"turn_start": statuses, "quick": quick})
 
 
 def main() -> int:
@@ -46,10 +33,6 @@ def main() -> int:
             return 0
         notes = outcome.notes
         user_message = outcome.user_message
-    try:
-        record_turn(data)
-    except Exception as e:
-        sys.stderr.write(f"tasktrail couldn't record the turn state ({type(e).__name__}).\n")
     try:
         out = inject_context.prompt_output(data, notes)
     except Exception as e:

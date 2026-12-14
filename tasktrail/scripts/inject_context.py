@@ -15,7 +15,6 @@ user's confirmations first.
 from __future__ import annotations
 
 import os
-import re
 import sys
 from typing import List, Optional
 
@@ -24,23 +23,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import progress  # noqa: E402
 import settings  # noqa: E402
 import tasks_file as tf  # noqa: E402
-import worklog  # noqa: E402
 
 MAX_REMINDER = 2500
 MAX_SESSION = 9000
 
 RULES = """\
-How work goes here (full rules and format: the tasktrail:workflow skill):
-1. One current task at a time; no other tasks or unrelated changes. With none current, Claude names the next one and asks.
-2. Plan first: a short numbered plan goes under the task in TASKS.md; code waits for the user's `ok plan`.
-3. Rules and Decisions in TASKS.md are binding. At real choices, Claude shows 2–3 options and lets the user pick.
-4. [you] tasks are the user's: Claude gives steps and checks without reading secret values. [together] is a decision. No tag means Claude's task.
-5. Secrets never go into TASKS.md or committed files, and their values are never printed.
-6. Work Claude notices goes under `## Suggested` as a one-line task and isn't worked on.
-7. Only the user marks tasks done. When the work is finished: "Status: ready for review" plus a short review summary (Changed, How to test).
-8. TASKS.md stays minimal: tasks are one line until started; only the current task has details.
-9. A message starting with `quick:` is handled outside these rules.
-The user's confirmations, applied by tasktrail itself: `done T#`, `not yet T#: <feedback>`, `ok plan`, `approve T#` (optionally `after T#` / `in M#`), `reject T#`, `approve M#`, `done M#`."""
+How work goes here (more in the tasktrail:workflow skill). The user is the developer. Claude is a small helper beside them:
+1. The user writes the code. Claude changes project files only when the user asks for a specific piece.
+2. When asked to write: explain the approach first, wait for their OK, write one small piece (about one function), then walk them through it.
+3. When they're stuck: the concept in a few lines plus a pointer to where to look. The full solution only if they ask for it.
+4. Answers are short and about their code (file:line), so they learn it and keep control. Choices are theirs; Claude gives 2–3 options.
+5. One current task at a time. Ideas along the way go under `## Suggested` or `## Later` in TASKS.md as one line.
+6. Only the user marks tasks done. `/tasktrail:review` checks their code first.
+7. Secrets never go into TASKS.md or committed files, and their values are never printed.
+The user types, and tasktrail itself applies: `done T#`, `reopen T#`, `approve T#` (optionally `after T#` / `in M#`), `reject T#`, `approve M#`, `done M#`."""
 
 
 def _items(items: List[str], limit: int, each: int) -> str:
@@ -52,26 +48,19 @@ def _items(items: List[str], limit: int, each: int) -> str:
 def settings_facts(project: str) -> List[str]:
     warning = settings.load(project)[2]
     out = [
-        "tasktrail's log (.tasktrail/log.md, written by tasktrail only) lists the files changed per task "
-        "and keeps finished tasks' details. A started task's 'Done when' and 'Files' live in "
-        ".tasktrail/tasks/T#.md, not in TASKS.md.",
+        "A started task's 'Done when' lives in .tasktrail/tasks/T#.md, not in TASKS.md. "
+        "Finished tasks are kept in .tasktrail/log.md, which only tasktrail writes.",
     ]
     if warning:
         out.append(warning)
     return out
 
 
-def reminder(doc: tf.Document, prompt: str = "", project: Optional[str] = None) -> str:
+def reminder(doc: tf.Document) -> str:
     """Compact per-message reminder."""
     lines: List[str] = ["tasktrail (TASKS.md, re-read for this message):"]
     ms = doc.current_milestone
     cur = doc.current_task
-
-    if re.match(r"^\s*quick:", prompt or "", re.I):
-        lines.append(
-            "- This message starts with `quick:`, so tasktrail's plan rules (current-task focus, plan approval) "
-            "don't apply to it. The secrets rule still does, and only the user marks tasks done."
-        )
 
     if ms is not None:
         in_review = ms.review or ms.all_done
@@ -92,45 +81,12 @@ def reminder(doc: tf.Document, prompt: str = "", project: Optional[str] = None) 
         if cur.done_when:
             lines.append(f"- Done when: {_items(cur.done_when, 6, 140)}")
         else:
-            lines.append("- Done when: not written yet (1–5 conditions are proposed to the user)")
-        if cur.who == "you":
-            lines.append(
-                f"- {cur.id} is a [you] task: the user does it. Claude gives steps, checks results without "
-                "revealing secret values, and asks the user to confirm with `done " + (cur.id or "T#") + "`."
-            )
-        elif cur.plan is None:
-            lines.append("- Plan: none yet. A short numbered plan goes under the task first; code waits for `ok plan`.")
-        elif not cur.plan_approved:
-            lines.append(
-                f"- Plan (not approved yet): {_items(cur.plan.text_items, 8, 100)}. "
-                "Code changes wait until the user types `ok plan`."
-            )
-        else:
-            lines.append(f"- Plan (approved): {_items(cur.plan.text_items, 8, 100)}")
-        if project and cur.id:
-            files = worklog.files_for(project, cur.id)
-            if files:
-                lines.append(f"- Files changed for {cur.id} so far (work log): {_items(files, 12, 80)}")
-            drift = worklog.drift_for(project, cur.id)
-            if drift:
-                lines.append(f"- Outside {cur.id}'s Files list: {_items(drift, 8, 80)} (each needs a reason in the review summary)")
-            elif cur.expected_files:
-                lines.append(f"- {cur.id} expects to touch: {_items(cur.expected_files, 10, 80)}")
-        fb = cur.feedback
-        if fb and cur.status == "in progress":
-            last = fb[-1]
-            when = f" ({last.qual})" if last.qual else ""
-            lines.append(f"- Latest feedback from the user{when}: {tf.clip(' '.join(last.text_items), 300)}")
-        if cur.status == "ready for review":
-            lines.append(f"- {cur.id} is waiting for the user's review: `done {cur.id}` or `not yet {cur.id}: …`.")
+            lines.append("- Done when: not written yet")
     elif ms is not None:
         lines.append("- Current task: none. Claude names the next task and asks before starting it (/tasktrail:start).")
 
     if ms is not None:
         lines.append(f"- Next: {progress.next_phrase(doc)}")
-        you = doc.waiting_on_you()
-        if you:
-            lines.append("- Waiting on the user: " + "; ".join(t.label(tag=False) for t in you))
 
     if doc.decisions:
         decs = [(f"{d.id} " if d.id else "") + d.text for d in doc.decisions]
@@ -145,9 +101,11 @@ def reminder(doc: tf.Document, prompt: str = "", project: Optional[str] = None) 
     if sug:
         lines.append(f"- Suggestions waiting for the user: {', '.join(t.id or '?' for t in sug)}")
     ids = doc.next_ids()
-    lines.append(f"- Next free IDs: {ids['T']}, {ids['M']}, {ids['D']}")
+    lines.append(f"- Next free IDs: {ids['T']}, {ids['M']}")
     for w in doc.warnings[:4]:
         lines.append(f"- TASKS.md warning: {w}")
+
+    lines.append("- The user writes the code. Claude explains, hints and reviews, and writes a piece only when asked to.")
 
     text = "\n".join(lines)
     if len(text) > MAX_REMINDER:
@@ -196,7 +154,7 @@ def prompt_output(data: dict, notes: Optional[List[str]] = None) -> Optional[dic
     if err:
         parts.append(err)
     elif doc is not None:
-        parts.append(reminder(doc, data.get("prompt") or "", tf.project_dir(data)))
+        parts.append(reminder(doc))
     if not parts:
         return None
     return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "\n".join(parts).strip()}}

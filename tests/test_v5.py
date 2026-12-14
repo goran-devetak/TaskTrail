@@ -54,27 +54,16 @@ class DetailFile(V5Case):
         self.assertEqual(self.doc().task("T4").done_when, [])
 
     def test_parse(self):
-        dw, files = details.parse("Done when:\n- a\n* b\n\nFiles:\n- `x.js`\n- y/, z/**/*.py\n")
+        dw = details.parse("Done when:\n- a\n* b\n\nFiles:\n- `x.js`\n- y/, z/**/*.py\n")
         self.assertEqual(dw, ["a", "b"])
-        self.assertEqual(files, ["x.js", "y/", "z/**/*.py"])
-        self.assertEqual(details.read(self.dir, "../etc"), ([], []))
+        self.assertEqual(details.read(self.dir, "../etc"), [])
 
     def test_loaded_into_task_and_reminder(self):
         self.detail()
         t = self.doc().task("T4")
         self.assertEqual(t.done_when, ["A recipe can be saved", "Empty title shows an error"])
-        self.assertEqual(t.expected_files, ["src/form.js", "src/api/"])
         c = self.prompt("hi")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("Done when: A recipe can be saved | Empty title shows an error", c)
-        self.assertIn("T4 expects to touch: src/form.js | src/api/", c)
-
-    def test_drift_uses_detail_files(self):
-        self.detail()
-        os.makedirs(os.path.join(self.dir, "src"))
-        other = os.path.join(self.dir, "src", "other.js")
-        open(other, "w").close()
-        out = self.hook("log_edit.py", {"tool_name": "Edit", "tool_input": {"file_path": other}, "session_id": self.session})[0]
-        self.assertIn("isn't in T4's Files list", out["systemMessage"])
 
     def test_done_archives_and_removes(self):
         p = self.detail()
@@ -83,7 +72,6 @@ class DetailFile(V5Case):
         with open(os.path.join(self.dir, ".tasktrail", "log.md")) as f:
             log = f.read()
         self.assertIn("- Done when:\n  - A recipe can be saved", log)
-        self.assertIn("- Files: src/form.js, src/api/", log)
         self.assertIn("Plan (approved):", log)
 
 
@@ -98,7 +86,7 @@ class Header(unittest.TestCase):
 
 class BoardPage(V5Case):
     def render(self):
-        return board.render(self.doc(), self.dir, "2026-11-30 10:00")
+        return board.render(self.doc(), "2026-11-30 10:00")
 
     def test_current_task_card(self):
         self.detail()
@@ -106,15 +94,7 @@ class BoardPage(V5Case):
         self.assertIn("T4 Post a recipe form</p>", page)
         self.assertIn('<span class="pill">In progress</span>', page)
         self.assertIn("<span>Empty title shows an error</span>", page)
-        self.assertIn("<li>POST /api/recipes endpoint</li>", page)
         self.assertNotIn("class=\"banner\"", page)
-
-    def test_ready_for_review_ticks_conditions(self):
-        self.detail()
-        self.write(SLIM.replace("Status: in progress", "Status: ready for review"))
-        page = self.render()
-        self.assertIn("Ready for your review", page)
-        self.assertEqual(page.count('<li class="met">'), 2)
 
     def test_journey_and_celebration(self):
         text = SLIM.replace("## M2 Recipes (current)", "## M2 Recipes (done 2026-11-29)").replace(
@@ -126,7 +106,7 @@ class BoardPage(V5Case):
         page = self.render()
         self.assertIn("class=\"banner\" data-celebrate", page)
         self.assertIn("M2 Recipes is complete", page)
-        page_later = board.render(doc, self.dir, "2026-12-20 10:00")
+        page_later = board.render(doc, "2026-12-20 10:00")
         self.assertNotIn("class=\"banner\"", page_later)
 
     def test_cli(self):

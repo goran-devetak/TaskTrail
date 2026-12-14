@@ -1,8 +1,8 @@
 {
   "name": "tasktrail",
   "displayName": "TaskTrail",
-  "version": "0.5.0",
-  "description": "Build a project one task at a time from a TASKS.md plan: Claude follows the plan and writes plans and review summaries, and only you approve plans and mark tasks done.",
+  "version": "1.0.0",
+  "description": "Keep coding fun and stay in control: you write the code, one clear task at a time, and Claude explains, gives hints, reviews, and writes a small piece only when you ask.",
   "author": {
     "name": "goran-devetak",
     "url": "https://github.com/goran-devetak"
@@ -15,7 +15,7 @@
     "tasks",
     "milestones",
     "workflow",
-    "human-in-the-loop"
+    "learning"
   ],
   "network": {
     "hosts": []
@@ -24,7 +24,7 @@
     "commit_per_task": {
       "type": "boolean",
       "title": "One git commit per confirmed task",
-      "description": "When you type done T#, commit that task's files (from the work log) plus TASKS.md, with the task title as the message. Off unless you turn it on.",
+      "description": "When you type done T#, commit everything you changed, with the task title as the message. Off unless you turn it on.",
       "default": false
     }
   }

@@ -1,5 +1,5 @@
 {
-  "description": "tasktrail: keeps TASKS.md in Claude's context, applies the user's confirmations, blocks Claude from marking tasks done, logs edited files and checks for review summaries",
+  "description": "tasktrail: keeps TASKS.md in Claude's context, asks you before Claude changes your code, and applies what you type (done T#, approve M#, …)",
   "hooks": {
     "SessionStart": [
       {
@@ -30,29 +30,6 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/guard_done.py\"",
-            "timeout": 15
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/log_edit.py\"",
-            "timeout": 15
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/review_check.py\"",
             "timeout": 15
           }
         ]

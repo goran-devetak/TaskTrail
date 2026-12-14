@@ -14,12 +14,11 @@ class ParseExample(unittest.TestCase):
     def test_no_warnings(self):
         self.assertEqual(self.doc.warnings, [])
 
-    def test_title_goal_rules_decisions(self):
+    def test_title_goal_rules(self):
         d = self.doc
         self.assertEqual(d.title, "Recipe-sharing app")
         self.assertIn("search by ingredient", d.goal)
         self.assertEqual(d.rules, ["Write tests for every new function"])
-        self.assertEqual([x.id for x in d.decisions], ["D1", "D2"])
 
     def test_milestones(self):
         ms = self.doc.milestones
@@ -44,12 +43,11 @@ class ParseExample(unittest.TestCase):
         self.assertIsNone(t4.who)  # no tag: Claude's task
         self.assertEqual(t4.label(), "T4 Post a recipe form")
         self.assertEqual(t4.status, "in progress")
-        self.assertTrue(t4.plan_approved)
         self.assertEqual(len(t4.done_when), 2)
         self.assertEqual(d.task("T6").depends, ["T4", "T5"])
         self.assertEqual(d.task("T6").title, "Upload a photo with a recipe")
         self.assertTrue(d.task("T1").is_done)
-        self.assertEqual(d.task("T5").label(), "T5 Create image hosting account [you]")
+        self.assertEqual(d.task("T5").label(), "T5 Create image hosting account")
         self.assertIs(d.current_task, t4)
         self.assertTrue(d.task("T7").is_suggestion)
         self.assertEqual([t.id for t in d.suggestions], ["T7"])
@@ -58,10 +56,12 @@ class ParseExample(unittest.TestCase):
         d = self.doc
         nxt, unmet = d.next_task()
         self.assertEqual((nxt.id, unmet), ("T5", []))
-        nxt, unmet = d.next_task(skip_you=True)
-        self.assertEqual((nxt.id, unmet), ("T6", ["T4", "T5"]))
-        self.assertEqual(d.next_ids(), {"T": "T8", "M": "M5", "D": "D3"})
-        self.assertEqual([t.id for t in d.waiting_on_you()], ["T5"])
+        self.assertEqual(d.next_ids(), {"T": "T8", "M": "M5", "D": "D1"})
+
+    def test_legacy_tags_and_decisions_still_read(self):
+        d = tf.parse(fixture("legacy.md"))
+        self.assertEqual([x.id for x in d.decisions], ["D1", "D2"])
+        self.assertEqual(d.task("T5").label(), "T5 Create image hosting account")
 
 
 class Tolerance(unittest.TestCase):
@@ -88,7 +88,6 @@ class Tolerance(unittest.TestCase):
         self.assertTrue(d.task("T1").is_done)
         self.assertEqual(d.task("T1").who, "you")
         self.assertEqual(d.task("T2").status, "in progress")
-        self.assertFalse(d.task("T2").plan_approved)
         self.assertEqual(d.task("T3").depends, ["T2"])
         self.assertEqual(d.task("T4").section.mid, "M1")
         self.assertTrue(any("without an ID" in w for w in d.warnings))
@@ -101,7 +100,7 @@ class Tolerance(unittest.TestCase):
         self.assertIsNone(d.current_milestone)
 
     def test_ids_survive_deleted_headings(self):
-        d = tf.parse("\n".join(l for l in fixture().splitlines() if not l.startswith("#")))
+        d = tf.parse("\n".join(l for l in fixture("legacy.md").splitlines() if not l.startswith("#")))
         self.assertEqual(d.next_ids()["D"], "D3")
         self.assertEqual(d.next_ids()["T"], "T8")
 
@@ -153,7 +152,7 @@ class Tolerance(unittest.TestCase):
             d = tf.parse(text)
             self.assertEqual(d.to_text(), text)
             d.next_task()
-            d.next_task(skip_you=True)
+            d.next_task()
             d.next_ids()
             import progress
 
@@ -180,7 +179,6 @@ class Writers(unittest.TestCase):
         self.assertIsNone(t4.field("status"))
         self.assertIn("- [x] T4 Post a recipe form\n", d.to_text())
         self.assertEqual(t4.confirmed_date, "2026-11-30")
-        self.assertTrue(t4.plan_approved)  # set_checked alone keeps the details
 
     def test_collapse_and_details(self):
         details = tf.task_details(self.doc, "T4")
@@ -228,22 +226,14 @@ class Writers(unittest.TestCase):
         self.assertIn("- Dark mode\n", d.to_text())
         self.assertIs(tf.drop_empty_section(self.doc, "suggested"), self.doc)  # not empty: unchanged
 
-    def test_status_insert_and_feedback(self):
+    def test_status_insert_and_note(self):
         d = tf.set_status(self.doc, "T6", "in progress")
-        d = tf.add_field(d, "T6", "Feedback", "needs a size limit")
+        d = tf.add_field(d, "T6", "Note", "needs a size limit")
         t6 = d.task("T6")
         self.assertEqual(t6.status, "in progress")
         self.assertEqual(t6.depends, ["T4", "T5"])
-        self.assertEqual(t6.feedback[0].value, "needs a size limit")
-        self.assertEqual(self.changed_lines(d), ["  - Status: in progress", "  - Feedback: needs a size limit"])
-
-    def test_approve_plan(self):
-        text = fixture().replace("  - Plan (approved):", "  - Plan:")
-        d = tf.parse(text)
-        self.assertFalse(d.task("T4").plan_approved)
-        d = tf.approve_plan(d, "T4")
-        self.assertTrue(d.task("T4").plan_approved)
-        self.assertEqual(d.to_text(), fixture())
+        self.assertEqual(t6.field("note").value, "needs a size limit")
+        self.assertEqual(self.changed_lines(d), ["  - Status: in progress", "  - Note: needs a size limit"])
 
     def test_milestone_state(self):
         d = tf.set_milestone_state(self.doc, "M2", "review")

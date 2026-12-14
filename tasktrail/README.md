@@ -1,117 +1,88 @@
 # tasktrail
 
-A Claude Code plugin for building a project one task at a time, with you in the loop. The plan lives in a short `TASKS.md` in your project root. Claude follows it: one current task, a plan you approve before any code, and a short review summary when the work is done. Only you mark a task done.
-
-## Requirements
-
-- Claude Code with plugin support
-- Python 3.9 or newer, available as `python3` (standard library only)
-- `git`, only if you turn on `commit_per_task`
+A Claude Code plugin that keeps coding fun. **You write the code** and know how all of it works. Claude is a small helper beside you: it explains, gives hints, reviews, and writes a small piece only when you ask. A short `TASKS.md` gives you clear goals and shows your progress.
 
 ## Install
+
+You need Python 3.9 or newer, available as `python3`.
 
 ```
 /plugin marketplace add goran-devetak/TaskTrail
 /plugin install tasktrail@tasktrail
 ```
 
-Then run `/tasktrail:init` in your project, or `/tasktrail:status` if it already has a `TASKS.md`. To try a local copy, run `claude --plugin-dir ./tasktrail` (and `/reload-plugins` after editing it).
+To try a local copy, run `claude --plugin-dir ./tasktrail` (and `/reload-plugins` after editing it).
 
-## What TASKS.md looks like
+## How you work with it
+
+1. **`/tasktrail:init`** turns your idea into milestones and small tasks.
+2. **`/tasktrail:start`** gives you the next task's goal, the concepts worth knowing, and where to begin.
+3. **You code.** Ask anything. If you're stuck you get the idea and a hint first, and the full solution only if you ask for it.
+4. **`/tasktrail:review`** checks your code against the goal and points out real problems. You fix them.
+5. **`done T4`** ticks the task and shows how far you've come:
+
+   ```
+   ✓ T4 Post a recipe form done · M2 Recipes █████░░░░░ 2/4 · Next: T5 Upload a photo with a recipe
+   ```
+
+**When you want Claude to write something,** ask for that piece. It explains the approach, waits for your OK, writes it, and walks you through it. Claude Code asks you before any change to your files, so nothing changes without you seeing it.
+
+## TASKS.md
 
 ```markdown
 # Recipe-sharing app
 
 A web app where people share and search recipes.
 
-## Decisions
-- D1 Stack: Next.js + PostgreSQL
-
 ## M1 Setup (done)
-- [x] T1 Create GitHub repo [you]
+- [x] T1 Create GitHub repo
 - [x] T2 Project skeleton
 
 ## M2 Recipes (current)
 - [x] T3 Recipe data model
 - [ ] T4 Post a recipe form
   - Status: in progress
-  - Plan (approved):
-    1. Form component
-    2. POST /api/recipes endpoint
-- [ ] T5 Create image hosting account [you]
-- [ ] T6 Upload a photo with a recipe (after T4, T5)
+- [ ] T5 Upload a photo with a recipe (after T4)
 
 ## M3 User accounts
 People can sign up and only edit their own recipes.
 ```
 
-- **Tasks are one line.** Only the task being worked on shows its status and plan. Its "Done when" and files live in `.tasktrail/tasks/T4.md`. When you confirm a task, all of it moves to `.tasktrail/log.md`.
-- **Who-tags.** An untagged task is Claude's. `[you]` marks yours (accounts, keys, payments), and `[together]` marks a decision you make together.
-- **Milestones.** Only the current milestone is broken into tasks. The next one is planned at the milestone review.
-- **Other sections.** `## Rules`, `## Suggested` and `## Later` show up only when they have something in them.
+You can edit it by hand at any time. The current task's goal is in `.tasktrail/tasks/`, and finished tasks are kept in `.tasktrail/log.md`.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/tasktrail:init [idea]` | Kickoff: a few questions, stack options, milestones and the first tasks, shown as a draft before anything is written |
-| `/tasktrail:start [T#]` | Starts a task (default: the next one) with its "Done when" and a plan, then waits for `ok plan` |
-| `/tasktrail:status` | Progress overview |
-| `/tasktrail:add [M#:] <description>` | Adds your own tasks |
-| `/tasktrail:breakdown <M#>` | Proposes tasks for a later milestone, marked `(proposed)` |
-| `/tasktrail:later <note>` | Parks an idea under Later |
-| `/tasktrail:board` | Writes a local progress page, `.tasktrail/board.html` (kept out of git): overall progress, the milestone trail, the current task and recent wins |
-
-## What you type
+| `/tasktrail:init [idea]` | Plans the project with you, and writes `TASKS.md` after your OK |
+| `/tasktrail:start [T#]` | Starts a task (default: the next one) |
+| `/tasktrail:review [focus]` | Reviews your code for the current task |
+| `/tasktrail:status` | Shows your progress |
+| `/tasktrail:board` | Makes a progress page, `.tasktrail/board.html` (kept out of git) |
+| `/tasktrail:add [M#:] <task>` | Adds your own tasks |
+| `/tasktrail:breakdown <M#>` | Proposes tasks for a later milestone |
+| `/tasktrail:later <note>` | Parks an idea |
 
 | You type | Effect |
 |---|---|
-| `ok plan` | Approves the current plan, so Claude can start coding |
-| `done T4` | Ticks T4 and moves its details to the log. After a milestone's last task, Claude runs a short milestone review. |
-| `not yet T4: <feedback>` | Sends T4 back, with your feedback under it |
-| `approve T7` (also `after T5` or `in M3`) | Turns a suggestion into a task |
-| `reject T7` | Removes a suggestion |
-| `approve M3` | Makes M3's proposed tasks real and starts M3 if it's next |
+| `done T4` | Finishes T4. A milestone's last task starts a short milestone review. |
+| `reopen T4: <why>` | Opens T4 again |
+| `approve T7` (also `after T5` or `in M3`), `reject T7` | Turns a suggestion into a task, or removes it |
+| `approve M3` | Makes M3's proposed tasks real, and starts M3 if it's next |
 | `done M2` | Closes a milestone review |
-| `quick: <request>` | A one-off request outside the plan's rules |
 
-tasktrail applies these to `TASKS.md` itself. If one can't apply (an unknown ID, for example), it's blocked with a one-line message.
+## Setting
 
-## How it works
-
-| Hook | Script | Purpose |
-|---|---|---|
-| SessionStart | `inject_context.py` | Gives Claude the rules and progress, and shows you a two-line orientation |
-| UserPromptSubmit | `on_prompt.py` | Applies your confirmations, then adds a short reminder from a fresh read of `TASKS.md` |
-| PreToolUse | `guard_done.py` | Stops Claude from marking things done or approved, writing secrets into `TASKS.md`, or editing the log |
-| PostToolUse | `log_edit.py` | Records each changed file under the current task in the log, and warns when an edit falls outside the task's `Files:` list |
-| Stop | `review_check.py` | Asks Claude once for a review summary if it set "ready for review" without one |
-
-`tasks_file.py` parses and writes `TASKS.md`. It tolerates hand edits, never crashes a hook, and changes only the lines it must. Files in the older, wordier format still work.
+`commit_per_task` (off by default): `done T4` commits everything you changed, with the task as the message. It leaves out `.env` files and doesn't commit if a file looks like it contains a secret. Turn it on per project in `.tasktrail/config.json` (`{"commit_per_task": true}`), or everywhere with `/plugin configure`.
 
 ## What it runs, reads and writes
 
-- **Runs** only its own Python scripts, plus `git` when `commit_per_task` is on.
-- **Reads** `TASKS.md`, `.tasktrail/`, and the file Claude is about to edit (to check the change).
-- **Writes** `TASKS.md` (only when you type a confirmation), `.tasktrail/log.md`, `.tasktrail/tasks/`, `.tasktrail/board.html`, `.tasktrail/.gitignore`, and a small per-session state file in the plugin's data folder. With `commit_per_task` on, it also makes git commits.
+- **Hooks:** one adds the plan to Claude's context, one applies what you type, and one checks Claude's edits. They're Python scripts that use only the standard library, plus `git` if `commit_per_task` is on.
+- **Writes:** `TASKS.md` (when you type a command above) and files in `.tasktrail/`.
 - **Network:** none.
-
-## Settings
-
-One setting, per project in `.tasktrail/config.json` (`{"commit_per_task": true}`), or for every project with `/plugin configure` on an installed plugin.
-
-| Setting | Default | Effect |
-|---|---|---|
-| `commit_per_task` | `false` | `done T#` commits that task's files, `TASKS.md` and the log, with the task title as the message. It never commits `.env` files, and it skips anything that looks like a secret. |
 
 ## Limits
 
-- **File edits** are checked exactly. **Bash** commands are checked on a best-effort basis: obvious writes to `TASKS.md` are blocked, but indirect ones (a script file, paths built from variables) can get through.
-- **The secrets check** matches common key formats and `NAME_KEY=value` assignments, so a secret in an unusual format can get through.
-- **"Claude only suggests" is enforced by instructions.** "Only you mark done and approve" is enforced by the hook.
-
-## Tests
-
-```bash
-cd tests && python3 -m unittest
-```
+- **The question before file edits** is asked through Claude Code's permission prompt, so it follows Claude Code's rules for hook prompts in each permission mode. **Shell commands** that write files are caught on a best-effort basis, so an unusual one can get through.
+- **How Claude helps** (hints first, small pieces, explaining) comes from instructions, not a hard block.
+- **The secrets check** knows common key formats, so an unusual one can get through.

@@ -46,20 +46,6 @@ def bar(done: int, total: int, full: bool = False) -> str:
     return "█" * filled + "░" * (BAR_W - filled)
 
 
-def status_phrase(doc: tf.Document, t: tf.Task, for_user: bool = True) -> str:
-    st = t.status or "to do"
-    if st == "ready for review":
-        return f"ready for review (`done {t.id}` or `not yet {t.id}: …`)" if for_user else st
-    if st == "in progress" and t.who != "you":
-        if t.plan is None:
-            return "in progress, plan not written yet"
-        if not t.plan_approved:
-            return "in progress, plan waiting for your `ok plan`" if for_user else "in progress, plan not approved"
-    if st == "in progress" and t.who == "you":
-        return "in progress, your turn"
-    return st
-
-
 def milestone_state(doc: tf.Document, ms: tf.Section) -> Tuple[Optional[str], str]:
     real = ms.real_tasks
     done = ms.done_count
@@ -120,13 +106,13 @@ def next_phrase(doc: tf.Document) -> str:
     ms = doc.current_milestone
     if ms is None:
         return next_milestone_phrase(doc)
-    nxt, unmet = doc.next_task(skip_you=True)
+    nxt, unmet = doc.next_task()
     if nxt is not None:
-        return nxt.label(tag=False) + (f" (after {', '.join(unmet)})" if unmet else "")
+        return nxt.label() + (f" (after {', '.join(unmet)})" if unmet else "")
     if ms.review or ms.all_done:
         return f"milestone review of {ms.mid}"
     if doc.current_task is not None:
-        return f"nothing else open for Claude in {ms.mid}"
+        return f"nothing else open in {ms.mid}"
     return f"nothing open in {ms.mid}"
 
 
@@ -143,18 +129,12 @@ def overview(doc: tf.Document, warnings: bool = True) -> str:
 
     cur = doc.current_task
     if cur is not None:
-        out.append(_row("Now:", f"{cur.label()}, {status_phrase(doc, cur)}"))
+        out.append(_row("Now:", f"{cur.label()}, {cur.status}"))
+        out.extend(_row("", f"· {c}") for c in cur.done_when[:5])
     else:
         out.append(_row("Now:", "nothing in progress"))
 
     out.append(_row("Next:", next_phrase(doc)))
-    you = doc.waiting_on_you()
-    if you:
-        items = []
-        for t in you:
-            unmet = doc.unmet_deps(t)
-            items.append(t.label(tag=False) + (f" (after {', '.join(unmet)})" if unmet else ""))
-        out.append(_row("Waiting on you:", "; ".join(items)))
     k = len(doc.suggestions)
     if k:
         out.append(_row("Suggestions:", f"{k} waiting for your OK"))
@@ -172,18 +152,11 @@ def orientation(doc: tf.Document) -> Tuple[str, str]:
         where = f"{ms.label} · {ms.done_count}/{len(ms.real_tasks)} done"
     else:
         where = header(doc)
-    now = f"Now: {cur.label(tag=False)}, {status_phrase(doc, cur, for_user=False)}" if cur else "nothing in progress"
+    now = f"Now: {cur.label()}, {cur.status}" if cur else "nothing in progress"
     line1 = f"tasktrail · {where} · {now}"
 
     parts: List[str] = []
-    if cur is not None and cur.status == "ready for review":
-        parts.append(f"Your review of {cur.id} (`done {cur.id}` or `not yet {cur.id}: …`)")
-    elif cur is not None and cur.who != "you" and cur.plan is not None and not cur.plan_approved:
-        parts.append(f"Your `ok plan` for {cur.id}")
     parts.append(f"Next: {next_phrase(doc)}")
-    you = doc.waiting_on_you()
-    if you:
-        parts.append("Waiting on you: " + ", ".join(t.id for t in you if t.id))
     k = len(doc.suggestions)
     if k:
         parts.append(f"{k} suggestion{'s' if k != 1 else ''}")
@@ -233,8 +206,6 @@ def start_report(doc: tf.Document) -> str:
             state += "; has no ID yet"
         dw = len(t.done_when)
         extras = [f"{dw} 'Done when' condition{'s' if dw != 1 else ''}"] if dw else []
-        if t.plan is not None:
-            extras.append("plan approved" if t.plan_approved else "plan written, not approved")
         out.append(f"- {t.label()}: {state}" + (f" ({'; '.join(extras)})" if extras else ""))
 
     others: List[str] = []
@@ -284,7 +255,7 @@ def add_report(doc: tf.Document) -> str:
     out.append("Milestones: " + ("; ".join(states) if states else "none"))
     out.append(f"Next free task ID: {ids['T']} (number new tasks upward from it)")
     if ms is not None:
-        existing = ", ".join(t.label(tag=False) for t in ms.tasks if t.id) or "none"
+        existing = ", ".join(t.label() for t in ms.tasks if t.id) or "none"
         out.append(f"Tasks already in {ms.mid}: {existing}")
     if doc.warnings:
         out.extend(f"! {w}" for w in doc.warnings)
@@ -320,8 +291,7 @@ def review_brief(doc: tf.Document, ms: tf.Section) -> str:
     out = [f"Milestone review data for {ms.label}" + (f" ({when})" if when else "") + ":"]
     built = []
     for t in ms.real_tasks:
-        n = t.rounds
-        built.append(t.label(tag=False) + (f" ({n} 'not yet' round{'s' if n != 1 else ''})" if n else ""))
+        built.append(t.label())
     out.append("- Built: " + ("; ".join(built) or "nothing recorded"))
     if doc.decisions:
         out.append("- Decisions: " + "; ".join(tf.clip(_decision_text(d), 100) for d in doc.decisions))
@@ -348,7 +318,7 @@ def review_brief(doc: tf.Document, ms: tf.Section) -> str:
             f"`approve {nxt.mid}` makes them real and starts it."
         )
     out.append("The review, short (tasktrail:workflow skill, 'Milestone review'):")
-    out.append("1. Recap in 2–3 lines: what was built and what changed from the plan.")
+    out.append("1. Recap in 2–3 lines: what the user built and what it can do now.")
     out.append("2. The progress overview below, in a code block.")
     out.append(f"3. Next: {step3} Mention changes to later milestones only if they're needed (each needs the user's OK).")
     out.append(f"`done {ms.mid}` closes the review without starting the next milestone.")

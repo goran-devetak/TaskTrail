@@ -22,14 +22,14 @@ tasktrail read `TASKS.md` just now:
    - **It already has proposed tasks:** show them and ask whether to revise them. Don't add a second set.
    - **It already has real tasks:** keep them, and propose only what's missing.
    - **It's the current milestone:** propose extra tasks only if the user asked for them.
-2. **Propose 3–8 tasks** that together reach the milestone's goal, each about one work session. Use what the project has learned: the goal, the Decisions and Rules, and the code so far (read it, but don't change anything). Follow the Decisions; if the milestone seems to need a different one, ask instead. Include `[you]` tasks for accounts, keys, servers and deploys. Mention any suggestions that belong here, but don't move them, because that's the user's `approve T#`.
+2. **Propose 3–8 tasks** that together reach the milestone's goal, each about one work session. Use what the project has learned: the goal, the Rules, and the code so far (read it, but don't change anything). Keep to the stack already in use; if the milestone seems to need a different one, ask instead. Give accounts, keys, servers and deploys their own tasks, without tags. Mention any suggestions that belong here, but don't move them, because that's the user's `approve T#`.
 3. **Write them:** re-read `TASKS.md`, then use the Edit tool to add them under the milestone's goal line, one line each, ending in `(proposed)`:
 
    ```markdown
    ## M3 User accounts
    People can sign up and only edit their own recipes.
    - [ ] T8 Sign-up form (proposed)
-   - [ ] T9 Email provider account [you] (proposed)
+   - [ ] T9 Email provider account (proposed)
    - [ ] T10 Only owners can edit recipes (after T8) (proposed)
    ```
 

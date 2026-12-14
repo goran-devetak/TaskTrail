@@ -4,7 +4,7 @@
 Writes .tasktrail/board.html (kept out of git by .tasktrail/.gitignore):
 an overall progress ring with a few stats, a banner (and a short confetti
 burst) when a milestone was just finished, the current task with its
-"Done when" and plan, the milestone trail, recent wins and the decisions.
+"Done when", the milestone trail and recent wins.
 Self-contained: no network, no external files. Every value from TASKS.md
 is HTML-escaped; the script only draws confetti on a canvas.
 """
@@ -13,12 +13,11 @@ from __future__ import annotations
 import datetime
 import html
 import os
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 import progress
 import settings
 import tasks_file as tf
-import worklog
 
 BOARD_NAME = "board.html"
 
@@ -99,17 +98,11 @@ header p { margin: 0; color: var(--ink-2); max-width: 70ch; }
 .now-title { font-size: 19px; font-weight: 650; margin: 0 0 10px; overflow-wrap: anywhere; }
 .pill { display: inline-block; font-size: 12.5px; font-weight: 600; border-radius: 999px; padding: 3px 10px; margin-bottom: 14px;
   background: var(--track); color: var(--accent); }
-.pill.good { background: var(--good-soft); color: var(--good); }
-.pill.warn { background: var(--warn-soft); color: var(--warn); }
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-.cols h3 { font-size: 13px; margin: 0 0 8px; color: var(--ink-2); font-weight: 600; }
+.goals h3 { font-size: 13px; margin: 0 0 8px; color: var(--ink-2); font-weight: 600; }
 .checks { list-style: none; margin: 0; padding: 0; }
 .checks li { display: grid; grid-template-columns: 22px 1fr; gap: 6px; margin: 6px 0; font-size: 14px; }
 .box { width: 16px; height: 16px; margin-top: 3px; border-radius: 5px; border: 2px solid var(--hairline); display: grid; place-content: center;
   font-size: 11px; color: #fff; }
-.met .box { background: var(--good); border-color: var(--good); }
-ol.steps { margin: 0; padding-left: 20px; font-size: 14px; }
-ol.steps li { margin: 6px 0; }
 .upnext { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--hairline); font-size: 14px; }
 .upnext dt { color: var(--ink-2); }
 .upnext dd { margin: 0; }
@@ -127,16 +120,12 @@ ol.steps li { margin: 6px 0; }
 .wsub { font-size: 13px; color: var(--ink-2); }
 details { font-size: 13px; color: var(--ink-2); }
 summary { cursor: pointer; }
-code { font-size: 12.5px; }
 ul.plain { margin: 6px 0 0; padding-left: 18px; }
 ul.plain li { margin: 3px 0; }
-.decisions { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
-.decisions li { font-size: 13.5px; background: var(--page); border: 1px solid var(--hairline); border-radius: 999px; padding: 4px 12px; }
 #confetti { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 @media (max-width: 640px) {
   .hero { grid-template-columns: 1fr; justify-items: center; }
   .stats { width: 100%; }
-  .cols { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ring .fill, .bar > span, .current .node { animation: none; }
@@ -298,51 +287,23 @@ def _stop(doc: tf.Document, m: tf.Section, i: int) -> str:
             f'{goal}{bar}</div></li>')
 
 
-def _pill(t: tf.Task) -> str:
-    st = t.status or "to do"
-    if st == "ready for review":
-        return '<span class="pill good">Ready for your review</span>'
-    if t.who == "you":
-        return '<span class="pill warn">Your turn</span>'
-    if t.plan is None:
-        return '<span class="pill">Planning</span>'
-    if not t.plan_approved:
-        return '<span class="pill warn">Plan waiting for your OK</span>'
-    return '<span class="pill">In progress</span>'
-
-
-def _now(doc: tf.Document, project: str) -> str:
+def _now(doc: tf.Document) -> str:
     cur = doc.current_task
     rows = [("Next", progress.next_phrase(doc).replace("`", ""))]
-    you = doc.waiting_on_you()
-    if you:
-        rows.append(("Waiting on you", "; ".join(t.label(tag=False) for t in you)))
     if doc.suggestions:
         rows.append(("Suggestions", _plural(len(doc.suggestions), "idea") + " waiting for your OK"))
     upnext = '<dl class="upnext">' + "".join(f"<dt>{e(a)}</dt><dd>{e(b)}</dd>" for a, b in rows) + "</dl>"
     if cur is None:
         return f'<section class="card"><h2>Now</h2><p class="muted" style="margin:0">Nothing in progress.</p>{upnext}</section>'
-    met = cur.status == "ready for review"
     checks = "".join(
-        f'<li class="{"met" if met else ""}"><span class="box" aria-hidden="true">{"✓" if met else ""}</span><span>{e(c)}</span></li>'
-        for c in cur.done_when[:6]
+        f'<li><span class="box" aria-hidden="true"></span><span>{e(c)}</span></li>' for c in cur.done_when[:6]
     )
-    steps_field = cur.field("steps for you") if cur.who == "you" else None
-    steps = steps_field.text_items if steps_field else (cur.plan.text_items if cur.plan else [])
-    steps_title = "Steps for you" if steps_field else "Plan"
-    steps_html = "".join(f"<li>{e(tf.clip(s, 160))}</li>" for s in steps[:8])
-    cols = []
-    if checks:
-        cols.append(f'<div><h3>Done when</h3><ul class="checks">{checks}</ul></div>')
-    if steps_html:
-        cols.append(f'<div><h3>{steps_title}</h3><ol class="steps">{steps_html}</ol></div>')
-    files = worklog.files_for(project, cur.id) if cur.id else []
-    touched = f'<p class="muted" style="margin:14px 0 0;font-size:13px">{_plural(len(files), "file")} changed so far</p>' if files else ""
-    return (f'<section class="card"><h2>Now</h2><p class="now-title">{e(cur.label())}</p>{_pill(cur)}'
-            f'{"<div class=cols>" + "".join(cols) + "</div>" if cols else ""}{touched}{upnext}</section>')
+    goal = f'<div class="goals"><h3>Done when</h3><ul class="checks">{checks}</ul></div>' if checks else ""
+    return (f'<section class="card"><h2>Now</h2><p class="now-title">{e(cur.label())}</p><span class="pill">In progress</span>'
+            f'{goal}{upnext}</section>')
 
 
-def _wins(doc: tf.Document, project: str) -> List[str]:
+def _wins(doc: tf.Document) -> List[str]:
     events = []
     for t in doc.tasks:
         if t.is_real and t.is_done and t.confirmed_date:
@@ -359,28 +320,21 @@ def _wins(doc: tf.Document, project: str) -> List[str]:
                     f'<div class="wsub">{_plural(n, "task")} · {e(progress.span(obj.start_date, obj.complete_date))}</div>')
             cls, icon = "ms", "★"
         else:
-            files = worklog.files_for(project, obj.id)
-            sub = [obj.milestone.label] if obj.milestone else []
-            if obj.rounds:
-                sub.append(f"{obj.rounds} “not yet” round{'s' if obj.rounds != 1 else ''}")
-            extra = ""
-            if files:
-                listed = "".join(f"<li><code>{e(f)}</code></li>" for f in files[:30])
-                extra = f'<details><summary>{_plural(len(files), "file")} changed</summary><ul class="plain">{listed}</ul></details>'
-            body = f'<div class="wtitle">{e(obj.label())}</div><div class="wsub">{e(" · ".join(sub))}</div>{extra}'
+            sub = obj.milestone.label if obj.milestone else ""
+            body = f'<div class="wtitle">{e(obj.label())}</div><div class="wsub">{e(sub)}</div>'
             cls, icon = "", "✓"
         items.append(f'<li class="{cls}"><div class="wdate">{e(progress.fmt_date(date))}</div>'
                      f'<span class="wicon" aria-hidden="true">{icon}</span><div class="wmain">{body}</div></li>')
     return items
 
 
-def render(doc: tf.Document, project: str, stamp: str) -> str:
+def render(doc: tf.Document, stamp: str) -> str:
     title = doc.title or "Project"
     today = stamp.split(" ")[0]
     ms_all = doc.milestones
     trail = ("<ol class=\"trail\">" + "".join(_stop(doc, m, i) for i, m in enumerate(ms_all, 1)) + "</ol>"
              if ms_all else '<p class="muted">No milestones yet.</p>')
-    wins = _wins(doc, project)
+    wins = _wins(doc)
     if wins:
         shown = "".join(wins[:10])
         rest = (f'<details style="margin-top:10px"><summary>{len(wins) - 10} earlier</summary>'
@@ -388,7 +342,6 @@ def render(doc: tf.Document, project: str, stamp: str) -> str:
         wins_html = f'<ul class="wins">{shown}</ul>{rest}'
     else:
         wins_html = '<p class="muted">Nothing finished yet. The first win shows up here.</p>'
-    decisions = "".join(f"<li>{e((d.id + ' ' if d.id else '') + d.text)}</li>" for d in doc.decisions)
     warnings = "".join(f"<li>{e(w)}</li>" for w in doc.warnings)
     goal = f"<p>{e(tf.clip(doc.goal, 400))}</p>" if doc.goal else ""
 
@@ -410,10 +363,9 @@ def render(doc: tf.Document, project: str, stamp: str) -> str:
 </header>
 {_banner(doc, today)}
 {_hero(doc, today)}
-{_now(doc, project)}
+{_now(doc)}
 <section class="card"><h2>The trail</h2>{trail}</section>
 <section class="card"><h2>Recent wins</h2>{wins_html}</section>
-{f'<section class="card"><h2>Decisions</h2><ul class="decisions">{decisions}</ul></section>' if decisions else ''}
 {f'<section class="card"><h2>TASKS.md warnings</h2><ul class="plain">{warnings}</ul></section>' if warnings else ''}
 </main>
 </div>
@@ -441,7 +393,7 @@ def write_board(project: str, doc: tf.Document) -> str:
     path = os.path.join(d, BOARD_NAME)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        f.write(render(doc, project, stamp))
+        f.write(render(doc, stamp))
     os.replace(tmp, path)
     return path
 

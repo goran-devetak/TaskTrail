@@ -1,7 +1,7 @@
 import os
 import unittest
 
-from helpers import M3_GOAL, T6_LINE, TODAY, ProjectCase, fixture, strip_block, tf
+from helpers import M3_GOAL, T6_LINE, TODAY, ProjectCase, fixture
 
 
 def ctx(out):
@@ -29,9 +29,9 @@ class Confirmations(ProjectCase):
         self.assertIn("- Plan (approved):\n  1. Form component", log)
         self.assertNotIn("Status:", log)
         c = ctx(out)
-        self.assertIn("The user confirmed T4", c)
+        self.assertIn("The user finished T4", c)
         self.assertIn("The next task is T5", c)
-        self.assertEqual(out["systemMessage"], "tasktrail: T4 done.")
+        self.assertEqual(out["systemMessage"], "✓ T4 Post a recipe form done · M2 Recipes █████░░░░░ 2/4 · Next: T5 Create image hosting account")
 
     def test_done_case_insensitive_with_trailing_text(self):
         self.prompt("Done t4, nice work!")
@@ -45,6 +45,7 @@ class Confirmations(ProjectCase):
         self.assertIn("## M2 Recipes (review)", self.read())
         self.assertTrue(d.milestone("M2").review)
         self.assertIn("milestone review comes next", ctx(out))
+        self.assertIn("finishes M2 Recipes (milestone 2 of 4)!", out["systemMessage"])
 
     def test_done_errors_block(self):
         cases = {
@@ -64,59 +65,24 @@ class Confirmations(ProjectCase):
         out = self.prompt("done T8")
         self.assertIn("only proposed for M3", out["reason"])
 
-    def test_not_yet(self):
-        self.write(fixture().replace("Status: in progress", "Status: ready for review"))
-        out = self.prompt("not yet T4: the error message is missing")
-        t4 = self.doc().task("T4")
-        self.assertEqual(t4.status, "in progress")
-        self.assertEqual(t4.feedback[-1].value, "the error message is missing")
-        self.assertIn("the error message is missing", ctx(out))
-        self.assertIn("  - Feedback: the error message is missing", self.read())
-
-    def test_done_archives_feedback_rounds(self):
-        self.prompt("not yet T4: the error message is missing")
-        self.prompt("done T4")
-        d = self.doc()
-        self.assertEqual(d.task("T4").rounds, 1)
-        with open(os.path.join(self.dir, ".tasktrail", "log.md")) as f:
-            self.assertIn("- Feedback: the error message is missing", f.read())
-
-    def test_not_yet_after_done_points_to_the_log(self):
-        self.prompt("done T4")
-        out = self.prompt("not yet T4: broken on mobile")
-        t4 = self.doc().task("T4")
-        self.assertEqual(t4.status, "in progress")
-        self.assertIsNone(t4.confirmed_date)
-        self.assertIn("archived in .tasktrail/log.md under T4", ctx(out))
-
-    def test_not_yet_reopens_done_task_and_milestone(self):
-        self.prompt("done T4")
-        self.prompt("done T5")
-        self.prompt("done T6")
-        self.prompt("not yet T6 - the upload fails for PNG files")
-        d = self.doc()
-        self.assertFalse(d.task("T6").is_done)
-        self.assertEqual(d.task("T6").status, "in progress")
+    def test_reopen(self):
+        for t in ("done T4", "done T5", "done T6"):
+            self.prompt(t)
+        out = self.prompt("reopen T6: the upload fails for PNG files")
+        t6 = self.doc().task("T6")
+        self.assertEqual((t6.is_done, t6.status, t6.confirmed_date), (False, "in progress", None))
         self.assertIn("## M2 Recipes (current)", self.read())
+        self.assertIn("  - Note: the upload fails for PNG files", self.read())
+        self.assertIn(".tasktrail/log.md under T6", ctx(out))
 
-    def test_not_yet_without_feedback(self):
-        out = self.prompt("not yet T4")
-        self.assertIn("asking the user what's missing", ctx(out))
+    def test_reopen_keeps_the_current_task(self):
+        self.prompt("reopen T3")
+        d = self.doc()
+        self.assertEqual(d.current_task.id, "T4")
+        self.assertFalse(d.task("T3").is_done)
 
-    def test_ok_plan(self):
-        self.write(fixture().replace("Plan (approved):", "Plan:"))
-        out = self.prompt("ok plan")
-        self.assertTrue(self.doc().task("T4").plan_approved)
-        self.assertIn("Implementation can start now", ctx(out))
-        self.assertEqual(strip_block(self.read()), fixture())
-
-    def test_ok_plan_without_plan_or_task(self):
-        self.write(fixture().replace("  - Status: in progress\n", ""))
-        out = self.prompt("ok plan")
-        self.assertIn("no task is in progress", out["reason"])
-        self.write(fixture().replace(T6_LINE, T6_LINE + "  - Status: in progress\n"))
-        out = self.prompt("ok plan T6")
-        self.assertIn("T6 has no plan", out["reason"])
+    def test_reopen_open_task_blocks(self):
+        self.assertIn("nothing to reopen", self.prompt("reopen T4")["reason"])
 
     def test_normal_prompt_is_untouched(self):
         out = self.prompt("please mark T4 as done")
@@ -136,11 +102,10 @@ class Reminder(ProjectCase):
         for needle in (
             "Current task: T4 Post a recipe form, status: in progress",
             "Done when: A recipe with title, ingredients and steps can be saved | Empty title shows an error",
-            "Plan (approved): Form component | POST /api/recipes endpoint | Validation",
-            "Next: T6 Upload a photo with a recipe (after T4, T5)",
-            "D1 Stack: Next.js + PostgreSQL",
+            "The user writes the code.",
+            "Next: T5 Create image hosting account",
             "Rules: Write tests for every new function",
-            "Next free IDs: T8, M5, D3",
+            "Next free IDs: T8, M5",
         ):
             self.assertIn(needle, c)
         self.assertLess(len(c), 2500)
@@ -152,14 +117,6 @@ class Reminder(ProjectCase):
         self.write(text)
         c = ctx(self.prompt())
         self.assertIn("Next: T6 Upload a photo with a recipe\n", c)
-
-    def test_quick_prefix(self):
-        c = ctx(self.prompt("quick: what does slugify do?"))
-        self.assertIn("starts with `quick:`", c)
-
-    def test_unapproved_plan_note(self):
-        self.write(fixture().replace("Plan (approved):", "Plan:"))
-        self.assertIn("Code changes wait until the user types `ok plan`", ctx(self.prompt()))
 
     def test_no_file_is_silent(self):
         os.remove(self.path)

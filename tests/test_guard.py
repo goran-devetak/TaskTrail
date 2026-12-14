@@ -64,10 +64,6 @@ class FileEdits(ProjectCase):
         self.write(fixture().replace(M3_GOAL, M3_GOAL + "- [ ] T8 Sign-up form (proposed)\n", 1))
         self.assertTrue(denied(self.edit("T8 Sign-up form (proposed)", "T8 Sign-up form")))
 
-    def test_approve_plan(self):
-        self.write(fixture().replace("Plan (approved):", "Plan:"))
-        self.assertTrue(denied(self.edit("  - Plan:", "  - Plan (approved):")))
-
     def test_write_with_tick(self):
         self.assertTrue(denied(self.write_tool(self.read().replace("- [ ] T5", "- [x] T5"))))
 
@@ -116,9 +112,6 @@ class FileEdits(ProjectCase):
         out = self.edit(T7_LINE, T7_LINE + "\n- [ ] T8 Fix X (M2)")
         self.assertIsNone(out)
 
-    def test_record_decision(self):
-        self.assertIsNone(self.edit("- D2 Hosting", "- D3 Images: Cloudinary\n- D2 Hosting"))
-
     def test_add_task_to_milestone(self):
         self.assertIsNone(self.edit(T6_LINE, T6_LINE + "- [ ] T8 Settings page\n"))
 
@@ -127,10 +120,6 @@ class FileEdits(ProjectCase):
 
         os.remove(self.path)
         self.assertIsNone(self.write_tool("# A\n## M1 X (current)\n- [ ] T1 a [claude]\n## M2 Y\n(not broken down yet)\n"))
-
-    def test_other_files_ignored(self):
-        other = self.path.replace("TASKS.md", "notes.md")
-        self.assertIsNone(self.write_tool("- [x] T1 done", path=other))
 
     def test_untick_is_allowed(self):
         self.assertIsNone(self.edit("- [x] T3 Recipe data model", "- [ ] T3 Recipe data model"))
