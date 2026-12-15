@@ -11,8 +11,6 @@ You need Python 3.9 or newer, available as `python3`.
 /plugin install tasktrail@tasktrail
 ```
 
-To try a local copy, run `claude --plugin-dir ./tasktrail` (and `/reload-plugins` after editing it).
-
 ## How you work with it
 
 1. **`/tasktrail:init`** turns your idea into milestones and small tasks.
@@ -63,26 +61,31 @@ You can edit it by hand at any time. The current task's goal is in `.tasktrail/t
 | `/tasktrail:breakdown <M#>` | Proposes tasks for a later milestone |
 | `/tasktrail:later <note>` | Parks an idea |
 
+When Claude notices other work while helping you, it can add it as a **suggestion** under `## Suggested` in `TASKS.md`. A suggestion only becomes a real task when you approve it. In the same way, tasks from `/tasktrail:breakdown` are marked `(proposed)` until you approve the milestone.
+
 | You type | Effect |
 |---|---|
 | `done T4` | Finishes T4. A milestone's last task starts a short milestone review. |
 | `reopen T4: <why>` | Opens T4 again |
-| `approve T7` (also `after T5` or `in M3`), `reject T7` | Turns a suggestion into a task, or removes it |
+| `approve T7` | Turns suggestion T7 into a task, in the milestone it names (or the current one) |
+| `approve T7 after T5` | The same, placed right after T5 |
+| `approve T7 in M3` | The same, placed in M3 |
+| `reject T7` | Removes suggestion T7 |
 | `approve M3` | Makes M3's proposed tasks real, and starts M3 if it's next |
 | `done M2` | Closes a milestone review |
 
 ## Setting
 
-`commit_per_task` (off by default): `done T4` commits everything you changed, with the task as the message. It leaves out `.env` files and doesn't commit if a file looks like it contains a secret. Turn it on per project in `.tasktrail/config.json` (`{"commit_per_task": true}`), or everywhere with `/plugin configure`.
+`commit_per_task` (off by default): `done T4` commits everything you changed, with the task as the message. It leaves out `.env` files and doesn't commit if a file looks like it contains a secret. To turn it on in one project, put this in `.tasktrail/config.json`:
+
+```json
+{"commit_per_task": true}
+```
+
+To turn it on everywhere, use `/plugin configure`.
 
 ## What it runs, reads and writes
 
 - **Hooks:** one adds the plan to Claude's context, one applies what you type, and one checks Claude's edits. They're Python scripts that use only the standard library, plus `git` if `commit_per_task` is on.
 - **Writes:** `TASKS.md` (when you type a command above) and files in `.tasktrail/`.
 - **Network:** none.
-
-## Limits
-
-- **The question before file edits** is asked through Claude Code's permission prompt, so it follows Claude Code's rules for hook prompts in each permission mode. **Shell commands** that write files are caught on a best-effort basis, so an unusual one can get through.
-- **How Claude helps** (hints first, small pieces, explaining) comes from instructions, not a hard block.
-- **The secrets check** knows common key formats, so an unusual one can get through.
